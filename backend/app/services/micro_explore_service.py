@@ -33,10 +33,11 @@ from diachinh_gis.vn2000 import vn2000_to_wgs84, wgs84_to_vn2000
 from ..core.cache import spatial_cache
 from ..db.repository import repo
 
+OSM_MAP_API_URL = "https://api.openstreetmap.org/api/0.6/map.json"
 OVERPASS_ENDPOINTS = (
+    "https://overpass-api.de/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
-    "https://overpass-api.de/api/interpreter",
 )
 NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
 
@@ -77,16 +78,59 @@ def _polyline_length_m(coords_lnglat: list[tuple[float, float]]) -> float:
     return total
 
 
-async def _query_overpass(ql_query: str) -> dict[str, Any] | None:
+async def _fetch_osm_micro_elements(lat: float, lng: float, radius_m: int) -> dict[str, Any] | None:
+    """
+    Primary: Official OpenStreetMap v0.6 REST Map API (`api.openstreetmap.org/api/0.6/map.json`)
+    which is rock-solid, returns real named streets, alleys (kiệt/ngõ/hẻm) & building footprints in ~1s.
+    Hydrates way node IDs into inline `geometry: [{lat, lon}, ...]` matching Overpass shape.
+    """
     headers = {
-        "User-Agent": "DiaChinhVN-Pro/1.0 (https://github.com/sanzama12/diachinhvn)",
-        "Accept": "*/*",
+        "User-Agent": "DiaChinhVN-Pro/1.0 (+https://github.com/sanzama12/diachinhvn)",
+        "Accept": "application/json",
     }
-    async with httpx.AsyncClient(timeout=12.0) as client:
+    # Clamp radius for OSM v0.6 map endpoint (max ~450m half-span => ~900m x 900m area)
+    eff_r = max(150, min(420, radius_m))
+    d_lat = eff_r / 111_320.0
+    d_lng = eff_r / (111_320.0 * max(0.2, math.cos(math.radians(lat))))
+    bbox_str = f"{lng - d_lng:.6f},{lat - d_lat:.6f},{lng + d_lng:.6f},{lat + d_lat:.6f}"
+
+    async with httpx.AsyncClient(timeout=14.0) as client:
+        try:
+            resp = await client.get(OSM_MAP_API_URL, params={"bbox": bbox_str}, headers=headers)
+            if resp.status_code == 200 and "json" in resp.headers.get("content-type", "").lower():
+                raw = resp.json()
+                node_coords: dict[int, dict[str, float]] = {}
+                for el in raw.get("elements", []):
+                    if el.get("type") == "node" and "lat" in el and "lon" in el:
+                        node_coords[int(el["id"])] = {"lat": float(el["lat"]), "lon": float(el["lon"])}
+                hydrated_ways: list[dict[str, Any]] = []
+                for el in raw.get("elements", []):
+                    if el.get("type") != "way":
+                        continue
+                    tags = el.get("tags") or {}
+                    if "highway" not in tags and "building" not in tags:
+                        continue
+                    geom = [node_coords[nid] for nid in el.get("nodes", []) if nid in node_coords]
+                    if len(geom) >= 2:
+                        hydrated_ways.append({
+                            "type": "way",
+                            "id": el["id"],
+                            "tags": tags,
+                            "geometry": geom,
+                        })
+                return {"elements": hydrated_ways}
+        except Exception:
+            pass
+
+        # Fallback: Overpass bbox query
+        ql = (
+            f"[out:json][timeout:10][bbox:{lat - d_lat:.6f},{lng - d_lng:.6f},{lat + d_lat:.6f},{lng + d_lng:.6f}];"
+            "(way[highway];way[building];);out geom;"
+        )
         for url in OVERPASS_ENDPOINTS:
             try:
-                resp = await client.post(url, data={"data": ql_query}, headers=headers)
-                if resp.status_code == 200:
+                resp = await client.post(url, data={"data": ql}, headers={**headers, "Accept": "*/*"})
+                if resp.status_code == 200 and "json" in resp.headers.get("content-type", "").lower():
                     return resp.json()
             except Exception:
                 continue
@@ -151,19 +195,7 @@ async def explore_micro_area(
     if hit and cached is not None:
         return {**cached, "cache": "HIT"}
 
-    # Build clean, fast Overpass QL query (real named roads + alleys + optional building/lot footprints)
-    building_clause = f"way[building](around:{min(radius, 320)},{lat:.6f},{lng:.6f});" if include_footprints else ""
-    alley_radius = min(radius, 240)
-    ql = (
-        "[out:json][timeout:12];("
-        f"way[highway][name](around:{radius},{lat:.6f},{lng:.6f});"
-        f"way[highway=service](around:{alley_radius},{lat:.6f},{lng:.6f});"
-        f"way[highway=living_street](around:{alley_radius},{lat:.6f},{lng:.6f});"
-        f"{building_clause}"
-        ");out geom qt 240;"
-    )
-
-    raw = await _query_overpass(ql)
+    raw = await _fetch_osm_micro_elements(lat, lng, radius)
     province_prices = repo.list_state_prices(province_code=province.province_code)
 
     if raw is None:
