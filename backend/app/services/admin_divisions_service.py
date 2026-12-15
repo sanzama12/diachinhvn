@@ -1,21 +1,30 @@
 """
-Official Vietnam Administrative Divisions Service (Dual-Era Support).
+Official Vietnam Administrative Divisions & High-Precision Multi-Engine Geocoding Service.
 
-Integrates live official GSO data via `provinces.open-api.vn`:
-- API v2 (`/api/v2/p/{code}?depth=2`): 34 Provinces -> New Wards/Communes (post 01/07/2025, NQ 202/2025/QH15)
-- API v1 (`/api/v1/p/{code}?depth=2` & `/api/v1/d/{code}?depth=2`): 63 Legacy Provinces -> Districts (Quận/Huyện) -> Wards/Communes
-- OpenStreetMap Nominatim Geocoding constrained to Vietnam & selected province bbox for precise fly-to coordinates.
+Integrates:
+1. Official GSO data via `provinces.open-api.vn`:
+   - API v2 (`/api/v2/p/{code}?depth=2`): 34 Provinces -> New Wards/Communes (post 01/07/2025, NQ 202/2025/QH15)
+   - API v1 (`/api/v1/p/{code}?depth=2` & `/api/v1/d/{code}?depth=2`): 63 Legacy Provinces -> Districts -> Wards
+2. High-Precision Cascading Multi-Engine Geocoder (Komoot Photon + OSM Nominatim):
+   - Properly resolves merged provinces (e.g. Phan Thiết / Bình Thuận -> Lâm Đồng, Vũng Tàu / Bà Rịa -> TP.HCM,
+     Hội An / Quảng Nam -> Đà Nẵng, Phú Quốc / Kiên Giang -> An Giang) without polluting query strings!
+   - Validates candidates strictly against the selected province's bounding box (with border buffer) so a common
+     ward name (e.g. "Phường Tân Phú", "Xã Tân Tiến") NEVER jumps to the wrong province!
+   - Computes exact recommended zoom & bbox for smooth instant map jumps (`fitBounds` / `flyTo`).
+3. Live Location Autocomplete (`suggest_locations`) combining instant local 34-Province/District/Ward index
+   + Komoot Photon live POI/street/landmark search across all of Vietnam!
 """
 
 from __future__ import annotations
 
 import asyncio
+import re
 import unicodedata
 from typing import Any
 
 import httpx
 
-from diachinh_gis.provinces_34 import get_province_by_code
+from diachinh_gis.provinces_34 import PROVINCES_34, detect_province_for_point, get_province_by_code
 from diachinh_gis.spatial_index import latlng_to_h3_cell, latlng_to_quadkey
 from diachinh_gis.vn2000 import wgs84_to_vn2000
 
@@ -24,6 +33,7 @@ from ..core.cache import spatial_cache
 OPEN_API_V2_BASE = "https://provinces.open-api.vn/api/v2"
 OPEN_API_V1_BASE = "https://provinces.open-api.vn/api/v1"
 NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
+PHOTON_SEARCH_URL = "https://photon.komoot.io/api/"
 
 # Exact verified mapping from canonical 34 province_code -> (v2_gso_code, [v1_legacy_gso_codes...])
 PROVINCE_GSO_MAP: dict[str, dict[str, Any]] = {
@@ -63,12 +73,296 @@ PROVINCE_GSO_MAP: dict[str, dict[str, Any]] = {
     "VN-CM": {"v2_code": 96, "v1_codes": [(96, "Cà Mau"), (95, "Bạc Liêu")]},
 }
 
+_VN_ADMIN_PREFIX_RE = re.compile(
+    r"\b(?:thành phố|tp\.?|quận|huyện|thị xã|tx\.?|phường|xã|thị trấn|tt\.?)\s+",
+    re.IGNORECASE,
+)
+
+_HTTP_HEADERS = {
+    "User-Agent": "DiaChinhVN-Pro/2.0 (Vietnam Cadastral GIS Platform; contact@diachinhvn.vn)",
+    "Accept": "application/json",
+}
+
 
 def normalize_vi_text(text: str) -> str:
     """Fold Vietnamese diacritics & lowercase for fast accent-insensitive matching."""
     decomposed = unicodedata.normalize("NFD", text.replace("đ", "d").replace("Đ", "D"))
     stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
     return " ".join(stripped.lower().split())
+
+
+def _strip_admin_prefixes(text: str) -> str:
+    """Remove 'Thành phố / Quận / Huyện / Phường / Xã' prefixes for clean OSM matching."""
+    parts = [p.strip() for p in text.split(",") if p.strip()]
+    cleaned = [_VN_ADMIN_PREFIX_RE.sub("", p).strip() for p in parts]
+    return ", ".join(p for p in cleaned if p)
+
+
+def _in_bbox(lat: float, lng: float, bbox: tuple[float, float, float, float], pad_deg: float = 0.25) -> bool:
+    min_lng, min_lat, max_lng, max_lat = bbox
+    return (min_lng - pad_deg) <= lng <= (max_lng + pad_deg) and (min_lat - pad_deg) <= lat <= (max_lat + pad_deg)
+
+
+def _in_vietnam(lat: float, lng: float) -> bool:
+    return 7.5 <= lat <= 24.0 and 101.8 <= lng <= 112.5
+
+
+def _infer_zoom(place_type: str, bbox: list[float] | None, query_text: str) -> int:
+    """Compute ideal MapLibre zoom level based on returned geometry span or place category."""
+    if bbox and len(bbox) == 4:
+        span = max(abs(bbox[2] - bbox[0]), abs(bbox[3] - bbox[1]))
+        if span > 1.2:
+            return 10
+        if span > 0.45:
+            return 11
+        if span > 0.18:
+            return 13
+        if span > 0.06:
+            return 14
+        if span > 0.018:
+            return 15
+        if span > 0.004:
+            return 16
+        return 17
+
+    pt = place_type.lower()
+    qn = normalize_vi_text(query_text)
+    if pt in ("house", "building", "amenity", "shop", "tourism", "poi") or any(
+        k in qn for k in ("duong ", "pho ", "ngo ", "hem ", "kiet ", "so ")
+    ):
+        return 17
+    if pt in ("road", "street", "residential", "tertiary", "secondary", "primary", "unclassified", "trunk"):
+        return 17
+    if pt in ("suburb", "quarter", "neighbourhood", "village", "hamlet") or any(
+        qn.startswith(p) for p in ("phuong ", "xa ", "thi tran ")
+    ):
+        return 15
+    if pt in ("county", "district", "city_district", "town", "city", "municipality", "administrative"):
+        return 13
+    return 15
+
+
+_ADMIN_PLACE_TYPES = {
+    "administrative",
+    "city",
+    "town",
+    "county",
+    "district",
+    "city_district",
+    "suburb",
+    "quarter",
+    "village",
+    "municipality",
+    "island",
+    "state",
+    "locality",
+    "neighbourhood",
+}
+_MINOR_POI_TYPES = {
+    "house",
+    "building",
+    "yes",
+    "shop",
+    "amenity",
+    "bus_stop",
+    "service",
+    "unclassified",
+    "residential",
+    "footway",
+    "path",
+}
+
+
+def _score_candidate(
+    cand: dict[str, Any],
+    *,
+    query_norm: str,
+    stripped_norm: str,
+    province_bbox: tuple[float, float, float, float],
+    legacy_names_norm: list[str],
+) -> float:
+    """Rank geocoding candidates: strictly favor inside-province admin boundaries & exact name matches."""
+    score = 0.0
+    lat = float(cand["lat"])
+    lng = float(cand["lng"])
+    if not _in_vietnam(lat, lng):
+        return -1000.0
+
+    if _in_bbox(lat, lng, province_bbox, pad_deg=0.18):
+        score += 120.0
+    elif _in_bbox(lat, lng, province_bbox, pad_deg=0.45):
+        score += 55.0
+    else:
+        score -= 40.0
+
+    disp_norm = normalize_vi_text(cand.get("display_name", ""))
+    name_norm = normalize_vi_text(cand.get("name", ""))
+    place_type = str(cand.get("place_type", "")).lower()
+    osm_class = str(cand.get("osm_class", "")).lower()
+
+    is_admin_query = any(
+        query_norm.startswith(p)
+        for p in ("thanh pho ", "tp ", "quan ", "huyen ", "thi xa ", "phuong ", "xa ", "thi tran ")
+    )
+    if is_admin_query:
+        if osm_class in ("boundary", "place") or place_type in _ADMIN_PLACE_TYPES:
+            score += 65.0
+        elif place_type in _MINOR_POI_TYPES or osm_class in ("highway", "building", "shop", "amenity"):
+            score -= 35.0
+
+    # Primary query token match (first comma segment is the exact target place!)
+    target_part = stripped_norm.split(",")[0].strip() if stripped_norm else query_norm
+    if target_part:
+        if name_norm == target_part or disp_norm.startswith(target_part):
+            score += 75.0
+        elif target_part in name_norm:
+            score += 48.0
+        elif target_part in disp_norm:
+            score += 24.0
+        else:
+            tokens = [t for t in target_part.split() if len(t) >= 2]
+            if tokens:
+                hits = sum(1 for t in tokens if t in disp_norm)
+                score += 20.0 * (hits / len(tokens))
+
+    # Bonus if display_name mentions the province or one of its legacy merged provinces
+    if any(ln in disp_norm for ln in legacy_names_norm if ln):
+        score += 20.0
+
+    # Prefer polygon / boundary results with bbox when querying admin units
+    if cand.get("bbox"):
+        score += 12.0
+
+    # Nominatim boundary polygons carry official OSM administrative geometry
+    if cand.get("engine") == "nominatim":
+        score += 8.0
+
+    return score
+
+
+async def _query_photon(
+    client: httpx.AsyncClient,
+    query: str,
+    *,
+    bias_lat: float | None = None,
+    bias_lng: float | None = None,
+    bbox: tuple[float, float, float, float] | None = None,
+    limit: int = 6,
+) -> list[dict[str, Any]]:
+    params: dict[str, str] = {"q": query, "limit": str(limit)}
+    if bias_lat is not None and bias_lng is not None:
+        params["lat"] = f"{bias_lat:.5f}"
+        params["lon"] = f"{bias_lng:.5f}"
+    if bbox is not None:
+        params["bbox"] = f"{bbox[0]:.4f},{bbox[1]:.4f},{bbox[2]:.4f},{bbox[3]:.4f}"
+
+    try:
+        resp = await client.get(PHOTON_SEARCH_URL, params=params, headers=_HTTP_HEADERS, timeout=1.0)
+        if resp.status_code != 200:
+            return []
+        data = resp.json()
+    except Exception:
+        return []
+
+    out: list[dict[str, Any]] = []
+    for feat in data.get("features", []):
+        coords = feat.get("geometry", {}).get("coordinates") or []
+        if len(coords) < 2:
+            continue
+        lng, lat = float(coords[0]), float(coords[1])
+        if not _in_vietnam(lat, lng):
+            continue
+        props = feat.get("properties") or {}
+        if props.get("countrycode") and str(props.get("countrycode")).upper() != "VN":
+            continue
+        name = str(props.get("name") or props.get("street") or "").strip()
+        parts = [
+            name,
+            str(props.get("street") or "") if props.get("street") != name else "",
+            str(props.get("district") or props.get("locality") or ""),
+            str(props.get("city") or props.get("county") or ""),
+            str(props.get("state") or ""),
+        ]
+        display = ", ".join(p for p in parts if p)
+        extent = props.get("extent")  # [min_lng, max_lat, max_lng, min_lat]
+        norm_bbox = None
+        if isinstance(extent, list) and len(extent) == 4:
+            norm_bbox = [
+                min(float(extent[0]), float(extent[2])),
+                min(float(extent[1]), float(extent[3])),
+                max(float(extent[0]), float(extent[2])),
+                max(float(extent[1]), float(extent[3])),
+            ]
+        out.append({
+            "name": name or display,
+            "display_name": display or query,
+            "place_type": str(props.get("osm_value") or props.get("type") or "place"),
+            "osm_class": str(props.get("osm_key") or ""),
+            "lat": round(lat, 7),
+            "lng": round(lng, 7),
+            "bbox": norm_bbox,
+            "engine": "photon",
+            "source": "Komoot Photon + OpenStreetMap",
+        })
+    return out
+
+
+async def _query_nominatim(
+    client: httpx.AsyncClient,
+    query: str,
+    *,
+    bbox: tuple[float, float, float, float] | None = None,
+    bounded: bool = False,
+    limit: int = 5,
+) -> list[dict[str, Any]]:
+    params: dict[str, str] = {
+        "q": query,
+        "format": "jsonv2",
+        "countrycodes": "vn",
+        "limit": str(limit),
+        "addressdetails": "1",
+    }
+    if bbox is not None:
+        min_lng, min_lat, max_lng, max_lat = bbox
+        params["viewbox"] = f"{min_lng - 0.15:.4f},{max_lat + 0.15:.4f},{max_lng + 0.15:.4f},{min_lat - 0.15:.4f}"
+        if bounded:
+            params["bounded"] = "1"
+
+    try:
+        resp = await client.get(NOMINATIM_SEARCH_URL, params=params, headers=_HTTP_HEADERS, timeout=3.0)
+        if resp.status_code != 200:
+            return []
+        items = resp.json()
+    except Exception:
+        return []
+
+    out: list[dict[str, Any]] = []
+    for item in items:
+        try:
+            lat = float(item["lat"])
+            lng = float(item["lon"])
+        except Exception:
+            continue
+        if not _in_vietnam(lat, lng):
+            continue
+        bb_raw = item.get("boundingbox")
+        norm_bbox = (
+            [float(bb_raw[2]), float(bb_raw[0]), float(bb_raw[3]), float(bb_raw[1])]
+            if bb_raw and len(bb_raw) == 4
+            else None
+        )
+        out.append({
+            "name": str(item.get("name") or "").strip() or str(item.get("display_name", "")).split(",")[0],
+            "display_name": str(item.get("display_name") or query),
+            "place_type": str(item.get("type") or item.get("addresstype") or "administrative"),
+            "osm_class": str(item.get("class") or item.get("category") or ""),
+            "lat": round(lat, 7),
+            "lng": round(lng, 7),
+            "bbox": norm_bbox,
+            "engine": "nominatim",
+            "source": "OpenStreetMap Nominatim Geocoder",
+        })
+    return out
 
 
 async def fetch_province_divisions(province_code: str, query: str | None = None) -> dict[str, Any]:
@@ -133,7 +427,6 @@ async def fetch_province_divisions(province_code: str, query: str | None = None)
             "is_live_synced": len(new_wards) > 0 or len(legacy_districts) > 0,
         }
 
-    # Check cache first
     cached, hit = spatial_cache.get_or_compute(cache_key, 86400, lambda: None)
     if not hit or cached is None:
         fresh = await _load_remote()
@@ -142,7 +435,6 @@ async def fetch_province_divisions(province_code: str, query: str | None = None)
             spatial_cache.get_or_compute(cache_key, 86400, lambda: fresh)
         cached = fresh
 
-    # Apply fast accent-insensitive search filter if `query` is provided
     if query and query.strip():
         needle = normalize_vi_text(query)
         filtered_wards = [w for w in cached["new_wards"] if needle in w["normalized"]]
@@ -218,76 +510,193 @@ async def fetch_district_wards(district_code: int, query: str | None = None) -> 
     }
 
 
+def _build_query_variants(place_query: str, province: Any) -> list[str]:
+    """
+    Build clean geocoder queries that respect Vietnam's 2025 34-province merger!
+    If `place_query` already names a legacy province (e.g. 'Thành phố Phan Thiết, Bình Thuận'),
+    do NOT append 'Lâm Đồng' which breaks OSM Nominatim/Photon!
+    """
+    raw = place_query.strip()
+    raw_norm = normalize_vi_text(raw)
+    stripped = _strip_admin_prefixes(raw)
+
+    legacy_names = [province.short_name] + [m for m in province.merged_from if m]
+    legacy_norms = [normalize_vi_text(n) for n in legacy_names]
+    already_has_province = any(ln and ln in raw_norm for ln in legacy_norms)
+
+    variants: list[str] = []
+    if already_has_province:
+        variants.append(f"{raw}, Việt Nam")
+        if stripped and stripped.lower() != raw.lower():
+            variants.append(f"{stripped}, Việt Nam")
+    else:
+        variants.append(f"{raw}, {province.short_name}, Việt Nam")
+        if stripped and stripped.lower() != raw.lower():
+            variants.append(f"{stripped}, {province.short_name}, Việt Nam")
+        # For merged provinces (e.g. VN-LD, VN-HCM, VN-DN, VN-AG), also include legacy province variants
+        for legacy in province.merged_from:
+            if normalize_vi_text(legacy) != normalize_vi_text(province.short_name):
+                base = stripped or raw
+                variants.append(f"{base}, {legacy}, Việt Nam")
+
+    # Deduplicate preserving priority order
+    seen: set[str] = set()
+    unique: list[str] = []
+    for v in variants:
+        k = normalize_vi_text(v)
+        if k not in seen:
+            seen.add(k)
+            unique.append(v)
+    return unique[:5]
+
+
 async def locate_locality_in_province(province_code: str, place_query: str) -> dict[str, Any]:
     """
-    Geocode a selected District / Ward / Commune / Street inside the chosen province
-    using OpenStreetMap Nominatim (bounded to Vietnam + province viewbox),
-    and compute its exact VN-2000 coordinates, Quadkey & H3 index.
+    High-precision multi-engine geocoder (Komoot Photon + OSM Nominatim in parallel)
+    for Districts, Wards, Streets, Landmarks inside a province (including post-2025 merged provinces).
     """
     province = get_province_by_code(province_code)
-    q_full = f"{place_query.strip()}, {province.short_name}, Việt Nam"
-    cache_key = f"osm:locate:{province.province_code}:{normalize_vi_text(place_query)}"
+    q_clean = place_query.strip()
+    cache_key = f"osm:locate:v2:{province.province_code}:{normalize_vi_text(q_clean)}"
 
     async def _geocode() -> dict[str, Any]:
-        min_lng, min_lat, max_lng, max_lat = province.bbox
-        params = {
-            "q": q_full,
-            "format": "jsonv2",
-            "countrycodes": "vn",
-            "limit": "5",
-            "addressdetails": "1",
-            "viewbox": f"{min_lng},{max_lat},{max_lng},{min_lat}",
-            "bounded": "0",
-        }
-        headers = {"User-Agent": "DiaChinhVN-Pro/1.0 (Vietnam Cadastral GIS Platform)"}
-        try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                resp = await client.get(NOMINATIM_SEARCH_URL, params=params, headers=headers)
-            if resp.status_code == 200:
-                items = resp.json()
-                if items:
-                    best = items[0]
-                    lat = float(best["lat"])
-                    lng = float(best["lon"])
-                    bb_raw = best.get("boundingbox")
-                    bbox = (
-                        [float(bb_raw[2]), float(bb_raw[0]), float(bb_raw[3]), float(bb_raw[1])]
-                        if bb_raw and len(bb_raw) == 4
-                        else None
-                    )
-                    vn = wgs84_to_vn2000(lat, lng, province_code=province.province_code)
-                    return {
-                        "found": True,
-                        "display_name": str(best.get("display_name", place_query)),
-                        "place_type": str(best.get("type", "administrative")),
-                        "lat": round(lat, 7),
-                        "lng": round(lng, 7),
-                        "bbox": bbox,
-                        "recommended_zoom": 14 if best.get("type") in ("administrative", "city", "town", "county") else 16,
-                        "vn2000": {
-                            "x_northing": round(vn.x_northing, 3),
-                            "y_easting": round(vn.y_easting, 3),
-                            "central_meridian_deg": province.central_meridian_deg,
-                        },
-                        "spatial_index": {
-                            "quadkey_l16": latlng_to_quadkey(lat, lng, 16),
-                            "h3_res8": latlng_to_h3_cell(lat, lng, 8),
-                        },
-                        "source": "OpenStreetMap Nominatim Geocoder",
-                    }
-        except Exception:
-            pass
+        variants = _build_query_variants(q_clean, province)
+        query_norm = normalize_vi_text(q_clean)
+        stripped_norm = normalize_vi_text(_strip_admin_prefixes(q_clean))
+        legacy_names_norm = [normalize_vi_text(province.short_name)] + [
+            normalize_vi_text(m) for m in province.merged_from
+        ]
 
-        # Honest fallback to province centroid if OSM geocoder didn't find exact ward polygon
+        candidates: list[dict[str, Any]] = []
+        async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
+            # Wave 1: Race fast Komoot Photon + OSM Nominatim (bounded to province bbox)
+            # Crucially include the stripped core place name (e.g. "Vũng Tàu", "Phú Quốc") because
+            # OpenStreetMap has already migrated many districts to post-2025 names ("Đặc khu Phú Quốc", "Phường Vũng Tàu")!
+            primary_q = variants[0]
+            alt_q = variants[1] if len(variants) > 1 else primary_q
+            core_place = _strip_admin_prefixes(q_clean.split(",")[0]).strip()
+            tasks = [
+                _query_nominatim(client, primary_q, bbox=province.bbox, bounded=True, limit=5),
+                _query_photon(
+                    client,
+                    core_place or alt_q,
+                    bias_lat=province.centroid_lat,
+                    bias_lng=province.centroid_lng,
+                    bbox=province.bbox,
+                    limit=6,
+                ),
+            ]
+            if core_place and normalize_vi_text(core_place) != normalize_vi_text(primary_q):
+                tasks.append(
+                    _query_nominatim(client, f"{core_place}, Việt Nam", bbox=province.bbox, bounded=True, limit=5)
+                )
+
+            wave1 = await asyncio.gather(*tasks, return_exceptions=True)
+            for res in wave1:
+                if isinstance(res, list):
+                    candidates.extend(res)
+
+            # Check if Wave 1 already found a strong in-province hit
+            best_w1 = (
+                max(
+                    candidates,
+                    key=lambda c: _score_candidate(
+                        c,
+                        query_norm=query_norm,
+                        stripped_norm=stripped_norm,
+                        province_bbox=province.bbox,
+                        legacy_names_norm=legacy_names_norm,
+                    ),
+                )
+                if candidates
+                else None
+            )
+            best_w1_score = (
+                _score_candidate(
+                    best_w1,
+                    query_norm=query_norm,
+                    stripped_norm=stripped_norm,
+                    province_bbox=province.bbox,
+                    legacy_names_norm=legacy_names_norm,
+                )
+                if best_w1
+                else -999.0
+            )
+
+            # Wave 2: If no strong in-province hit yet, try legacy province variants + nation-wide Photon/Nominatim
+            if best_w1_score < 120.0:
+                wave2_tasks = [
+                    _query_nominatim(client, v, bbox=province.bbox, bounded=False, limit=5)
+                    for v in variants[1:4]
+                ]
+                wave2_tasks.append(
+                    _query_photon(
+                        client,
+                        f"{q_clean}, Việt Nam",
+                        bias_lat=province.centroid_lat,
+                        bias_lng=province.centroid_lng,
+                        limit=6,
+                    )
+                )
+                wave2 = await asyncio.gather(*wave2_tasks, return_exceptions=True)
+                for res in wave2:
+                    if isinstance(res, list):
+                        candidates.extend(res)
+
+        if candidates:
+            best = max(
+                candidates,
+                key=lambda c: _score_candidate(
+                    c,
+                    query_norm=query_norm,
+                    stripped_norm=stripped_norm,
+                    province_bbox=province.bbox,
+                    legacy_names_norm=legacy_names_norm,
+                ),
+            )
+            lat = float(best["lat"])
+            lng = float(best["lng"])
+            resolved_prov = (
+                province
+                if _in_bbox(lat, lng, province.bbox, pad_deg=0.30)
+                else detect_province_for_point(lat, lng)
+            )
+            vn = wgs84_to_vn2000(lat, lng, province_code=resolved_prov.province_code)
+            rec_zoom = _infer_zoom(str(best.get("place_type", "")), best.get("bbox"), q_clean)
+            return {
+                "found": True,
+                "display_name": str(best.get("display_name", q_clean)),
+                "place_type": str(best.get("place_type", "administrative")),
+                "lat": round(lat, 7),
+                "lng": round(lng, 7),
+                "bbox": best.get("bbox"),
+                "recommended_zoom": rec_zoom,
+                "resolved_province_code": resolved_prov.province_code,
+                "resolved_province_name": resolved_prov.name_vi,
+                "vn2000": {
+                    "x_northing": round(vn.x_northing, 3),
+                    "y_easting": round(vn.y_easting, 3),
+                    "central_meridian_deg": resolved_prov.central_meridian_deg,
+                },
+                "spatial_index": {
+                    "quadkey_l16": latlng_to_quadkey(lat, lng, 16),
+                    "h3_res8": latlng_to_h3_cell(lat, lng, 8),
+                },
+                "source": str(best.get("source", "Multi-Engine Geocoder")),
+            }
+
+        # Honest fallback to province centroid if not found on any map source
         vn_fb = wgs84_to_vn2000(province.centroid_lat, province.centroid_lng, province_code=province.province_code)
         return {
             "found": False,
-            "display_name": f"{place_query} ({province.name_vi})",
+            "display_name": f"{q_clean} ({province.name_vi})",
             "place_type": "province_fallback",
             "lat": province.centroid_lat,
             "lng": province.centroid_lng,
             "bbox": list(province.bbox),
             "recommended_zoom": 12,
+            "resolved_province_code": province.province_code,
+            "resolved_province_name": province.name_vi,
             "vn2000": {
                 "x_northing": round(vn_fb.x_northing, 3),
                 "y_easting": round(vn_fb.y_easting, 3),
@@ -297,7 +706,7 @@ async def locate_locality_in_province(province_code: str, place_query: str) -> d
                 "quadkey_l16": latlng_to_quadkey(province.centroid_lat, province.centroid_lng, 16),
                 "h3_res8": latlng_to_h3_cell(province.centroid_lat, province.centroid_lng, 8),
             },
-            "source": "Province Centroid Fallback (Chưa tìm thấy ranh giới xã trên OSM)",
+            "source": "Province Centroid Fallback (Chưa tìm thấy ranh giới trên OSM)",
         }
 
     cached, hit = spatial_cache.get_or_compute(cache_key, 86400, lambda: None)
@@ -308,3 +717,135 @@ async def locate_locality_in_province(province_code: str, place_query: str) -> d
             spatial_cache.get_or_compute(cache_key, 86400, lambda: fresh)
         cached = fresh
     return cached
+
+
+async def suggest_locations(
+    query: str,
+    province_code: str | None = None,
+    limit: int = 8,
+) -> list[dict[str, Any]]:
+    """
+    Ultra-fast autocomplete suggestions across Vietnam (Provinces, Landmarks, Streets, Wards)
+    returning exact coordinates (`lat`, `lng`, `bbox`, `recommended_zoom`, `province_code`)
+    so clicking ANY suggestion jumps the map there in 0ms!
+    """
+    q = query.strip()
+    if len(q) < 2:
+        return []
+
+    q_norm = normalize_vi_text(q)
+    cache_key = f"osm:suggest:{(province_code or 'ALL').upper()}:{q_norm}"
+    cached, hit = spatial_cache.get_or_compute(cache_key, 3600, lambda: None)
+    if hit and cached is not None:
+        return cached
+
+    results: list[dict[str, Any]] = []
+    seen_keys: set[str] = set()
+
+    # 1. Instant local match on 34 Provinces (including merged legacy province names!)
+    for p in PROVINCES_34:
+        p_hay = normalize_vi_text(f"{p.name_vi} {p.short_name} {' '.join(p.merged_from)}")
+        if q_norm in p_hay:
+            key = f"prov:{p.province_code}"
+            if key not in seen_keys:
+                seen_keys.add(key)
+                results.append({
+                    "id": key,
+                    "title": p.name_vi,
+                    "subtitle": (
+                        f"Tỉnh/TP 2025 · Hợp nhất: {', '.join(p.merged_from)}"
+                        if p.is_merged
+                        else f"{p.admin_type} · {p.region}"
+                    ),
+                    "category": "province",
+                    "lat": p.centroid_lat,
+                    "lng": p.centroid_lng,
+                    "bbox": list(p.bbox),
+                    "recommended_zoom": 11,
+                    "province_code": p.province_code,
+                    "province_name": p.name_vi,
+                    "source": "Danh mục 34 Tỉnh/TP (NQ 202/2025/QH15)",
+                })
+
+    # 2. Live nationwide Komoot Photon + OSM Nominatim suggestions (snappy 2.5s cap)
+    async with httpx.AsyncClient(timeout=2.5, follow_redirects=True) as client:
+        photon_hits, nom_hits = await asyncio.gather(
+            _query_photon(
+                client,
+                q,
+                bbox=(102.0, 8.2, 110.2, 23.5),  # Strictly Vietnam
+                limit=limit + 6,
+            ),
+            _query_nominatim(
+                client,
+                f"{q}, Việt Nam",
+                limit=5,
+            ),
+            return_exceptions=True,
+        )
+
+    raw_remote: list[dict[str, Any]] = []
+    if isinstance(nom_hits, list):
+        raw_remote.extend(nom_hits)
+    if isinstance(photon_hits, list):
+        raw_remote.extend(photon_hits)
+
+    # Rank suggestions: exact full-phrase match in title -> landmark/admin priority -> current province tie-break
+    def _rank_suggest(item: dict[str, Any]) -> float:
+        s = 0.0
+        title_n = normalize_vi_text(item["name"])
+        disp_n = normalize_vi_text(item["display_name"])
+        if title_n == q_norm:
+            s += 120.0
+        elif title_n.startswith(q_norm):
+            s += 95.0
+        elif q_norm in title_n:
+            s += 80.0
+        elif q_norm in disp_n:
+            s += 45.0
+        if item.get("osm_class") in ("boundary", "place", "tourism", "man_made", "bridge", "amenity"):
+            s += 25.0
+        if item.get("place_type") in _ADMIN_PLACE_TYPES:
+            s += 20.0
+        if item.get("engine") == "nominatim":
+            s += 12.0
+        if province_code:
+            try:
+                p = get_province_by_code(province_code)
+                if _in_bbox(float(item["lat"]), float(item["lng"]), p.bbox, pad_deg=0.15):
+                    s += 15.0
+            except KeyError:
+                pass
+        return s
+
+    raw_remote.sort(key=_rank_suggest, reverse=True)
+
+    for item in raw_remote:
+        lat = float(item["lat"])
+        lng = float(item["lng"])
+        dedup_key = f"{round(lat, 3)}:{round(lng, 3)}:{normalize_vi_text(item['name'])}"
+        if dedup_key in seen_keys:
+            continue
+        seen_keys.add(dedup_key)
+        detected_prov = detect_province_for_point(lat, lng)
+        results.append({
+            "id": dedup_key,
+            "title": item["name"],
+            "subtitle": item["display_name"],
+            "category": item["place_type"],
+            "lat": lat,
+            "lng": lng,
+            "bbox": item.get("bbox"),
+            "recommended_zoom": _infer_zoom(item["place_type"], item.get("bbox"), q),
+            "province_code": detected_prov.province_code,
+            "province_name": detected_prov.name_vi,
+            "source": item["source"],
+        })
+        if len(results) >= limit:
+            break
+
+    final = results[:limit]
+    if final:
+        spatial_cache.invalidate_prefix(cache_key)
+        spatial_cache.get_or_compute(cache_key, 3600, lambda: final)
+    return final

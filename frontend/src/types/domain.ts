@@ -315,6 +315,8 @@ export interface LocatedLocalityResult {
   lng: number;
   bbox: [number, number, number, number] | null;
   recommended_zoom: number;
+  resolved_province_code?: string;
+  resolved_province_name?: string;
   vn2000: {
     x_northing: number;
     y_easting: number;
@@ -324,6 +326,20 @@ export interface LocatedLocalityResult {
     quadkey_l16: string;
     h3_res8: string;
   };
+  source: string;
+}
+
+export interface LocationSuggestionItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  category: string;
+  lat: number;
+  lng: number;
+  bbox: [number, number, number, number] | null;
+  recommended_zoom: number;
+  province_code: string;
+  province_name: string;
   source: string;
 }
 

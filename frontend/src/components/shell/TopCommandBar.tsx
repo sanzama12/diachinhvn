@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   BarChart3,
@@ -9,18 +9,20 @@ import {
   Loader2,
   LogOut,
   Map as MapIcon,
+  MapPin,
   Radar,
   Scale,
   ScanLine,
   Search,
   ShieldCheck,
+  X,
 } from "lucide-react";
 
 import { diachinhApi } from "@/lib/api-client";
-import { PROVINCES_34 } from "@/lib/provinces-34";
+import { PROVINCES_34, getProvinceByCode } from "@/lib/provinces-34";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useMapStore } from "@/store/useMapStore";
-import type { WorkspaceTab } from "@/types/domain";
+import type { LocationSuggestionItem, WorkspaceTab } from "@/types/domain";
 
 const NAV_TABS: Array<{
   id: WorkspaceTab;
@@ -50,6 +52,8 @@ export function TopCommandBar() {
     selectedWardName,
     setSelectedWardName,
     setLocatedLocality,
+    jumpToSuggestion,
+    setLocatingLabel,
     setMicroExplore,
     isScanningMicro,
     setIsScanningMicro,
@@ -61,8 +65,64 @@ export function TopCommandBar() {
 
   const [streetInput, setStreetInput] = useState("");
   const [locating, setLocating] = useState(false);
+  const [suggestions, setSuggestions] = useState<LocationSuggestionItem[]>([]);
+  const [loadingSuggest, setLoadingSuggest] = useState(false);
+  const [showSuggest, setShowSuggest] = useState(false);
+  const [activeSuggestIdx, setActiveSuggestIdx] = useState(-1);
+
+  const locateSeqRef = useRef(0);
+  const desktopSearchRef = useRef<HTMLDivElement | null>(null);
+  const mobileSearchRef = useRef<HTMLDivElement | null>(null);
 
   const visibleTabs = NAV_TABS.filter((t) => !t.adminOnly || user?.role === "ADMIN");
+
+  // Close suggestions when clicking outside
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      const target = e.target as Node;
+      const inDesktop = desktopSearchRef.current?.contains(target);
+      const inMobile = mobileSearchRef.current?.contains(target);
+      if (!inDesktop && !inMobile) setShowSuggest(false);
+    }
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
+
+  // Debounced live Vietnam location suggestions (200ms)
+  useEffect(() => {
+    const raw = streetInput.trim();
+    if (raw.length < 2) {
+      setSuggestions([]);
+      setLoadingSuggest(false);
+      return;
+    }
+    // Skip suggestions for pure lat,lng coordinate input
+    if (/^\s*-?\d+(?:\.\d+)?\s*[,;\s]\s*-?\d+(?:\.\d+)?\s*$/.test(raw)) {
+      setSuggestions([]);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingSuggest(true);
+    const timer = setTimeout(async () => {
+      try {
+        const items = await diachinhApi.suggestLocations(raw, selectedProvince.province_code, 8);
+        if (!cancelled) {
+          setSuggestions(items);
+          setActiveSuggestIdx(-1);
+        }
+      } catch {
+        if (!cancelled) setSuggestions([]);
+      } finally {
+        if (!cancelled) setLoadingSuggest(false);
+      }
+    }, 200);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [streetInput, selectedProvince.province_code]);
 
   const { data: divisions } = useQuery({
     queryKey: ["province-divisions", selectedProvince.province_code],
@@ -77,11 +137,11 @@ export function TopCommandBar() {
     staleTime: 1000 * 60 * 60,
   });
 
-  function fireFastPlanningCheck(lat: number, lng: number) {
+  function fireFastPlanningCheck(lat: number, lng: number, provinceCode?: string) {
     if (!hasPermission("perm_planning_map")) return;
     setIsCheckingPlanning(true);
     diachinhApi
-      .fastPlanningLookup(lat, lng, selectedProvince.province_code)
+      .fastPlanningLookup(lat, lng, provinceCode || selectedProvince.province_code)
       .then((res) => setFastPlanningResult(res))
       .catch(() => {
         // Safe fallback if backend unavailable
@@ -89,34 +149,72 @@ export function TopCommandBar() {
       .finally(() => setIsCheckingPlanning(false));
   }
 
+  function handleSelectProvince(provinceCode: string) {
+    locateSeqRef.current += 1;
+    setShowSuggest(false);
+    selectProvince(provinceCode);
+    const prov = getProvinceByCode(provinceCode);
+    fireFastPlanningCheck(prov.centroid_lat, prov.centroid_lng, prov.province_code);
+  }
+
+  async function scanMicroAt(lat: number, lng: number, provinceCode: string, seq: number, zoom = 16) {
+    setIsScanningMicro(true);
+    try {
+      const explored = await diachinhApi.microExploreArea({
+        lat,
+        lng,
+        provinceCode,
+        radiusM: 450,
+        includeFootprints: true,
+        zoom,
+      });
+      if (locateSeqRef.current !== seq) return;
+      setMicroExplore(explored);
+      setInspectorTab("explore");
+    } catch {
+      // Non-blocking micro explore
+    } finally {
+      if (locateSeqRef.current === seq) setIsScanningMicro(false);
+    }
+  }
+
+  async function handlePickSuggestion(item: LocationSuggestionItem) {
+    const seq = ++locateSeqRef.current;
+    setShowSuggest(false);
+    setStreetInput(item.title);
+    // 1. ZERO-LATENCY MAP JUMP! (suggestions already hold exact lat, lng, bbox, zoom!)
+    jumpToSuggestion(item);
+    // 2. Fire < 1ms RAM planning & alert lookup in parallel
+    fireFastPlanningCheck(item.lat, item.lng, item.province_code);
+    // 3. Auto-scan streets & footprints if zoomed into ward/street/landmark level
+    if (item.category !== "province") {
+      await scanMicroAt(item.lat, item.lng, item.province_code, seq, Math.max(16, item.recommended_zoom));
+    }
+  }
+
   async function locateAndScan(placeQuery: string, label: string, autoScan = true) {
+    const seq = ++locateSeqRef.current;
     setLocating(true);
+    setLocatingLabel(label);
     try {
       const loc = await diachinhApi.locateInProvince(selectedProvince.province_code, placeQuery);
+      if (locateSeqRef.current !== seq) return;
       setLocatedLocality({ ...loc, queryLabel: label });
+      const targetProv = loc.resolved_province_code || selectedProvince.province_code;
       if (loc.found) {
         // Fire ultra-fast RAM O(1) planning & unpublished-alert check immediately in parallel!
-        fireFastPlanningCheck(loc.lat, loc.lng);
+        fireFastPlanningCheck(loc.lat, loc.lng, targetProv);
       }
       if (autoScan && loc.found) {
-        setIsScanningMicro(true);
-        try {
-          const explored = await diachinhApi.microExploreArea({
-            lat: loc.lat,
-            lng: loc.lng,
-            provinceCode: selectedProvince.province_code,
-            radiusM: 450,
-            includeFootprints: true,
-            zoom: 16,
-          });
-          setMicroExplore(explored);
-          setInspectorTab("explore");
-        } finally {
-          setIsScanningMicro(false);
-        }
+        await scanMicroAt(loc.lat, loc.lng, targetProv, seq, Math.max(16, loc.recommended_zoom));
       }
+    } catch {
+      // Keep UI responsive
     } finally {
-      setLocating(false);
+      if (locateSeqRef.current === seq) {
+        setLocating(false);
+        setLocatingLabel(null);
+      }
     }
   }
 
@@ -125,31 +223,33 @@ export function TopCommandBar() {
     const raw = streetInput.trim();
     if (!raw) return;
 
+    // If user highlighted a suggestion with arrow keys, jump to it immediately!
+    if (showSuggest && activeSuggestIdx >= 0 && suggestions[activeSuggestIdx]) {
+      await handlePickSuggestion(suggestions[activeSuggestIdx]);
+      return;
+    }
+
+    setShowSuggest(false);
+
+    // Direct WGS-84 coordinate jump (e.g. "21.0285, 105.8542")
     const coordMatch = raw.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
     if (coordMatch) {
       const a = parseFloat(coordMatch[1]);
       const b = parseFloat(coordMatch[2]);
       if (a >= 7 && a <= 24.5 && b >= 101 && b <= 115) {
-        triggerFlyTo(b, a, 17);
+        const seq = ++locateSeqRef.current;
+        triggerFlyTo(b, a, 17, null);
         setActiveTab("map");
-        fireFastPlanningCheck(a, b);
-        setIsScanningMicro(true);
-        try {
-          const explored = await diachinhApi.microExploreArea({
-            lat: a,
-            lng: b,
-            provinceCode: selectedProvince.province_code,
-            radiusM: 400,
-            includeFootprints: true,
-            zoom: 17,
-          });
-          setMicroExplore(explored);
-          setInspectorTab("explore");
-        } finally {
-          setIsScanningMicro(false);
-        }
+        fireFastPlanningCheck(a, b, selectedProvince.province_code);
+        await scanMicroAt(a, b, selectedProvince.province_code, seq, 17);
         return;
       }
+    }
+
+    // If we already loaded a top exact suggestion matching what the user typed, jump straight there!
+    if (suggestions.length > 0 && !selectedWardName && !selectedDistrict) {
+      await handlePickSuggestion(suggestions[0]);
+      return;
     }
 
     const contextQuery = selectedWardName
@@ -160,6 +260,19 @@ export function TopCommandBar() {
 
     setActiveTab("map");
     await locateAndScan(contextQuery, raw, true);
+  }
+
+  function handleSearchKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (!showSuggest || suggestions.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveSuggestIdx((i) => (i + 1) % suggestions.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveSuggestIdx((i) => (i <= 0 ? suggestions.length - 1 : i - 1));
+    } else if (e.key === "Escape") {
+      setShowSuggest(false);
+    }
   }
 
   const busy = locating || isScanningMicro;
@@ -190,7 +303,7 @@ export function TopCommandBar() {
             <select
               aria-label="Chọn Tỉnh/Thành phố"
               value={selectedProvince.province_code}
-              onChange={(e) => selectProvince(e.target.value)}
+              onChange={(e) => handleSelectProvince(e.target.value)}
               className="h-[34px] px-3 rounded-full bg-white text-[#0D2542] text-xs font-bold border border-[#B8DCF4] outline-none cursor-pointer max-w-[162px]"
             >
               {PROVINCES_34.map((p) => (
@@ -263,28 +376,82 @@ export function TopCommandBar() {
               ))}
             </select>
 
-            {/* 4. Street Search */}
-            <form
-              onSubmit={handleQuickSearch}
-              className="flex-1 flex items-center bg-white rounded-full border border-[#B8DCF4] pl-3 pr-1 h-[34px]"
-            >
-              <Search className="w-3.5 h-3.5 text-[#52A4E0] shrink-0" />
-              <input
-                type="text"
-                value={streetInput}
-                onChange={(e) => setStreetInput(e.target.value)}
-                placeholder="Nhập tên đường, hẻm, tọa độ..."
-                className="w-full px-2 text-xs text-[#0D2542] placeholder:text-[#64748B] bg-transparent outline-none"
-              />
-              <button
-                type="submit"
-                disabled={busy}
-                className="h-[26px] px-3 rounded-full bg-[#6CB7EC] hover:bg-[#52A4E0] border border-[#0D2542] text-white text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            {/* 4. Live Autocomplete Place / Street Search */}
+            <div ref={desktopSearchRef} className="relative flex-1">
+              <form
+                onSubmit={handleQuickSearch}
+                className="flex items-center bg-white rounded-full border border-[#B8DCF4] pl-3 pr-1 h-[34px]"
               >
-                {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Radar className="w-3 h-3" />}
-                TÌM NGAY
-              </button>
-            </form>
+                <Search className="w-3.5 h-3.5 text-[#52A4E0] shrink-0" />
+                <input
+                  type="text"
+                  value={streetInput}
+                  onFocus={() => setShowSuggest(true)}
+                  onChange={(e) => {
+                    setStreetInput(e.target.value);
+                    setShowSuggest(true);
+                  }}
+                  onKeyDown={handleSearchKeyDown}
+                  placeholder="Tìm địa điểm, đường, phường, tọa độ..."
+                  className="w-full px-2 text-xs text-[#0D2542] placeholder:text-[#64748B] bg-transparent outline-none"
+                />
+                {streetInput && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStreetInput("");
+                      setSuggestions([]);
+                    }}
+                    aria-label="Xóa ô tìm kiếm"
+                    className="p-1 text-[#64748B] hover:text-[#0D2542] cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="h-[26px] px-3 rounded-full bg-[#6CB7EC] hover:bg-[#52A4E0] border border-[#0D2542] text-white text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Radar className="w-3 h-3" />}
+                  TÌM NGAY
+                </button>
+              </form>
+
+              {showSuggest && streetInput.trim().length >= 2 && (loadingSuggest || suggestions.length > 0) && (
+                <div className="absolute left-0 right-0 top-[40px] z-50 rounded-2xl border-[1.5px] border-[#0D2542] bg-white shadow-[0_6px_0_rgba(13,37,66,0.16)] overflow-hidden">
+                  {loadingSuggest && suggestions.length === 0 ? (
+                    <div className="px-3.5 py-2.5 text-xs text-[#415D78] flex items-center gap-2">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#52A4E0]" />
+                      Đang gợi ý địa điểm tại Việt Nam...
+                    </div>
+                  ) : (
+                    <div className="max-h-[280px] overflow-y-auto divide-y divide-[#EBF5FB]">
+                      {suggestions.map((item, idx) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => handlePickSuggestion(item)}
+                          className={`w-full px-3.5 py-2.5 text-left flex items-start gap-2.5 transition-colors cursor-pointer ${
+                            idx === activeSuggestIdx ? "bg-[#FFFBE0]" : "hover:bg-[#EFF8FF]"
+                          }`}
+                        >
+                          <MapPin className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-extrabold text-[#0D2542] truncate">{item.title}</div>
+                            <div className="text-[10.5px] text-[#475569] truncate">{item.subtitle}</div>
+                          </div>
+                          <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-[#E7F5FE] border border-[#B8DCF4] text-[9.5px] font-bold text-[#0D2542]">
+                            Nhảy tới
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -332,7 +499,7 @@ export function TopCommandBar() {
           <select
             aria-label="Chọn Tỉnh"
             value={selectedProvince.province_code}
-            onChange={(e) => selectProvince(e.target.value)}
+            onChange={(e) => handleSelectProvince(e.target.value)}
             className="h-[36px] px-2.5 rounded-full bg-white border-[1.5px] border-[#0D2542] text-[#0D2542] text-xs font-bold flex-1 min-w-[110px]"
           >
             {PROVINCES_34.map((p) => (
@@ -394,26 +561,62 @@ export function TopCommandBar() {
             ))}
           </select>
 
-          <form
-            onSubmit={handleQuickSearch}
-            className="w-full sm:w-auto sm:flex-1 flex items-center bg-white border-[1.5px] border-[#0D2542] rounded-full pl-3 pr-1 h-[36px]"
-          >
-            <Search className="w-3.5 h-3.5 text-[#52A4E0] shrink-0" />
-            <input
-              type="text"
-              value={streetInput}
-              onChange={(e) => setStreetInput(e.target.value)}
-              placeholder="Gõ tên đường, hẻm trong khu vực..."
-              className="w-full px-2 text-xs text-[#0D2542] bg-transparent outline-none"
-            />
-            <button
-              type="submit"
-              disabled={busy}
-              className="h-[28px] px-3 rounded-full bg-[#6CB7EC] border border-[#0D2542] text-white text-xs font-bold shrink-0 cursor-pointer"
+          <div ref={mobileSearchRef} className="relative w-full sm:w-auto sm:flex-1">
+            <form
+              onSubmit={handleQuickSearch}
+              className="w-full flex items-center bg-white border-[1.5px] border-[#0D2542] rounded-full pl-3 pr-1 h-[36px]"
             >
-              {busy ? "..." : "Tìm"}
-            </button>
-          </form>
+              <Search className="w-3.5 h-3.5 text-[#52A4E0] shrink-0" />
+              <input
+                type="text"
+                value={streetInput}
+                onFocus={() => setShowSuggest(true)}
+                onChange={(e) => {
+                  setStreetInput(e.target.value);
+                  setShowSuggest(true);
+                }}
+                onKeyDown={handleSearchKeyDown}
+                placeholder="Tìm địa điểm, đường, phường..."
+                className="w-full px-2 text-xs text-[#0D2542] bg-transparent outline-none"
+              />
+              <button
+                type="submit"
+                disabled={busy}
+                className="h-[28px] px-3 rounded-full bg-[#6CB7EC] border border-[#0D2542] text-white text-xs font-bold shrink-0 cursor-pointer"
+              >
+                {busy ? "..." : "Tìm"}
+              </button>
+            </form>
+
+            {showSuggest && streetInput.trim().length >= 2 && (loadingSuggest || suggestions.length > 0) && (
+              <div className="absolute left-0 right-0 top-[42px] z-50 rounded-2xl border-[1.5px] border-[#0D2542] bg-white shadow-[0_6px_0_rgba(13,37,66,0.16)] overflow-hidden">
+                {loadingSuggest && suggestions.length === 0 ? (
+                  <div className="px-3.5 py-2.5 text-xs text-[#415D78] flex items-center gap-2">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#52A4E0]" />
+                    Đang gợi ý địa điểm...
+                  </div>
+                ) : (
+                  <div className="max-h-[240px] overflow-y-auto divide-y divide-[#EBF5FB]">
+                    {suggestions.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => handlePickSuggestion(item)}
+                        className="w-full px-3.5 py-2.5 text-left flex items-start gap-2 hover:bg-[#EFF8FF] cursor-pointer"
+                      >
+                        <MapPin className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-extrabold text-[#0D2542] truncate">{item.title}</div>
+                          <div className="text-[10.5px] text-[#475569] truncate">{item.subtitle}</div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </header>

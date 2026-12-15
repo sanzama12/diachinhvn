@@ -118,6 +118,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     setIsCheckingPlanning,
     activeParcel,
     locatedLocality,
+    locatingLabel,
     measureMode,
     measurePoints,
     addMeasurePoint,
@@ -454,8 +455,8 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
           },
         ],
       },
-      center: [selectedProvince.centroid_lng, selectedProvince.centroid_lat],
-      zoom: 12,
+      center: [useMapStore.getState().mapCenter.lng, useMapStore.getState().mapCenter.lat],
+      zoom: useMapStore.getState().mapCenter.zoom,
       minZoom: 5,
       maxZoom: 22,
       attributionControl: { compact: true },
@@ -690,13 +691,42 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     else map.once("load", sync);
   }, [customOverlays, showPlanningLayer, planningOpacity, canSeePlanning]);
 
-  // 7. Smooth Fly-To Camera
+  // 7. Snappy, Exact Camera Jump / FitBounds whenever a location is selected
   useEffect(() => {
-    if (!flyToTarget || !mapRef.current) return;
-    mapRef.current.flyTo({
+    const map = mapRef.current;
+    if (!flyToTarget || !map) return;
+
+    map.stop();
+
+    const bb = flyToTarget.bbox;
+    if (bb && bb.length === 4) {
+      const [minLng, minLat, maxLng, maxLat] = bb;
+      const lngSpan = Math.abs(maxLng - minLng);
+      const latSpan = Math.abs(maxLat - minLat);
+      const span = Math.max(lngSpan, latSpan);
+      if (Number.isFinite(span) && span > 0.002 && span < 4.5) {
+        map.fitBounds(
+          [
+            [minLng, minLat],
+            [maxLng, maxLat],
+          ],
+          {
+            padding: { top: 90, bottom: 72, left: 68, right: 68 },
+            maxZoom: flyToTarget.zoom,
+            duration: 500,
+            essential: true,
+          }
+        );
+        return;
+      }
+    }
+
+    map.flyTo({
       center: [flyToTarget.lng, flyToTarget.lat],
       zoom: flyToTarget.zoom,
-      duration: 750,
+      duration: 480,
+      curve: 1.15,
+      essential: true,
     });
   }, [flyToTarget]);
 
@@ -977,6 +1007,14 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
 
       {/* Ultra-Fast RAM Planning Alert & Thông tư 08/2024 Symbol HUD */}
       <PlanningAlertHUD />
+
+      {/* Live Locating Feedback Pill */}
+      {locatingLabel && (
+        <div className="pointer-events-none absolute bottom-14 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full bg-[#0D2542] text-[#FFF6BC] border-[1.5px] border-[#FFF6BC]/60 shadow-md flex items-center gap-2 text-xs font-bold whitespace-nowrap">
+          <span className="w-2 h-2 rounded-full bg-[#6CB7EC] animate-ping" />
+          Đang nhảy tới: {locatingLabel}
+        </div>
+      )}
 
       {/* Ruler HUD */}
       {measureMode !== "none" && (

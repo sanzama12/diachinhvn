@@ -13,6 +13,7 @@ from ...services.admin_divisions_service import (
     fetch_district_wards,
     fetch_province_divisions,
     locate_locality_in_province,
+    suggest_locations,
 )
 
 router = APIRouter(prefix="/provinces", tags=["34 Provinces & Administrative Tree"])
@@ -34,6 +35,18 @@ def list_provinces(
             "cache": "HIT" if hit else "MISS",
         },
     }
+
+
+@router.get("/suggest")
+async def suggest_vietnam_locations(
+    q: str = Query(..., min_length=2, description="Tên đường, địa danh, phường/xã, quận/huyện hoặc tỉnh tại Việt Nam"),
+    province_code: str | None = Query(default=None, description="Ưu tiên gợi ý gần tỉnh đang xem"),
+    limit: int = Query(default=8, ge=1, le=15),
+    _user: dict[str, Any] = Depends(require_approved_user),
+) -> dict[str, Any]:
+    """Instant location autocomplete returning exact WGS-84 coordinates & bbox for 0ms map jump."""
+    items = await suggest_locations(q, province_code=province_code, limit=limit)
+    return {"success": True, "data": items, "meta": {"total": len(items)}}
 
 
 @router.get("/districts/{district_code}/wards")

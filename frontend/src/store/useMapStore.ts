@@ -3,6 +3,11 @@
 import { create } from "zustand";
 
 import { getProvinceByCode } from "@/lib/provinces-34";
+import {
+  latLngToH3Client,
+  latLngToQuadkeyClient,
+  wgs84ToVn2000Client,
+} from "@/lib/vn2000-client";
 import type {
   AnalyzedParcelResult,
   BasemapMode,
@@ -11,6 +16,7 @@ import type {
   InspectedPointResult,
   LandUseCodeSpec,
   LocatedLocalityResult,
+  LocationSuggestionItem,
   MicroExploreResponse,
   MicroFootprintItem,
   MicroStreetItem,
@@ -51,6 +57,10 @@ interface MapWorkspaceState {
 
   locatedLocality: (LocatedLocalityResult & { queryLabel: string }) | null;
   setLocatedLocality: (loc: (LocatedLocalityResult & { queryLabel: string }) | null) => void;
+  jumpToSuggestion: (item: LocationSuggestionItem) => void;
+
+  locatingLabel: string | null;
+  setLocatingLabel: (label: string | null) => void;
 
   // Enterprise Micro-Explorer (Live Streets, Alleys & Building/Lot Footprints)
   microExplore: MicroExploreResponse | null;
@@ -129,8 +139,14 @@ interface MapWorkspaceState {
   mapCenter: { lat: number; lng: number; zoom: number };
   setMapCenter: (c: { lat: number; lng: number; zoom: number }) => void;
 
-  flyToTarget: { lng: number; lat: number; zoom: number; nonce: number } | null;
-  triggerFlyTo: (lng: number, lat: number, zoom: number) => void;
+  flyToTarget: {
+    lng: number;
+    lat: number;
+    zoom: number;
+    bbox?: [number, number, number, number] | null;
+    nonce: number;
+  } | null;
+  triggerFlyTo: (lng: number, lat: number, zoom: number, bbox?: [number, number, number, number] | null) => void;
 
   cursor: CursorTelemetry;
   setCursor: (c: CursorTelemetry) => void;
@@ -161,8 +177,14 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
       inspectedPoint: null,
       fastPlanningResult: null,
       alertBannerDismissed: false,
-      mapCenter: { lat: prov.centroid_lat, lng: prov.centroid_lng, zoom: 12 },
-      flyToTarget: { lng: prov.centroid_lng, lat: prov.centroid_lat, zoom: 12, nonce: Date.now() },
+      mapCenter: { lat: prov.centroid_lat, lng: prov.centroid_lng, zoom: 11 },
+      flyToTarget: {
+        lng: prov.centroid_lng,
+        lat: prov.centroid_lat,
+        zoom: 11,
+        bbox: prov.bbox,
+        nonce: Date.now(),
+      },
     });
   },
 
@@ -174,21 +196,86 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
 
   locatedLocality: null,
   setLocatedLocality: (locatedLocality) =>
-    set((state) => ({
-      locatedLocality,
-      inspectorOpen: true,
-      mapCenter: locatedLocality
-        ? { lat: locatedLocality.lat, lng: locatedLocality.lng, zoom: locatedLocality.recommended_zoom }
-        : state.mapCenter,
-      flyToTarget: locatedLocality
-        ? {
-            lng: locatedLocality.lng,
-            lat: locatedLocality.lat,
-            zoom: locatedLocality.recommended_zoom,
-            nonce: Date.now(),
-          }
-        : state.flyToTarget,
-    })),
+    set((state) => {
+      const nextProv =
+        locatedLocality?.resolved_province_code &&
+        locatedLocality.resolved_province_code !== state.selectedProvinceCode
+          ? getProvinceByCode(locatedLocality.resolved_province_code)
+          : state.selectedProvince;
+      return {
+        selectedProvinceCode: nextProv.province_code,
+        selectedProvince: nextProv,
+        locatedLocality,
+        // Clear stale clicked pins so the Cabin focus pin ALWAYS moves to the newly chosen location!
+        inspectedPoint: locatedLocality ? null : state.inspectedPoint,
+        selectedStreet: locatedLocality ? null : state.selectedStreet,
+        selectedFootprint: locatedLocality ? null : state.selectedFootprint,
+        inspectorOpen: true,
+        mapCenter: locatedLocality
+          ? { lat: locatedLocality.lat, lng: locatedLocality.lng, zoom: locatedLocality.recommended_zoom }
+          : state.mapCenter,
+        flyToTarget: locatedLocality
+          ? {
+              lng: locatedLocality.lng,
+              lat: locatedLocality.lat,
+              zoom: locatedLocality.recommended_zoom,
+              bbox: locatedLocality.bbox,
+              nonce: Date.now(),
+            }
+          : state.flyToTarget,
+      };
+    }),
+
+  jumpToSuggestion: (item) =>
+    set((state) => {
+      const prov = getProvinceByCode(item.province_code);
+      const vn = wgs84ToVn2000Client(item.lat, item.lng, prov.central_meridian_deg, prov.zone_width_deg);
+      const changedProv = prov.province_code !== state.selectedProvinceCode;
+      return {
+        activeTab: "map",
+        selectedProvinceCode: prov.province_code,
+        selectedProvince: prov,
+        selectedDistrict: changedProv ? null : state.selectedDistrict,
+        selectedWardName: changedProv ? null : state.selectedWardName,
+        inspectedPoint: null,
+        selectedStreet: null,
+        selectedFootprint: null,
+        locatedLocality: {
+          found: true,
+          queryLabel: item.title,
+          display_name: item.subtitle,
+          place_type: item.category,
+          lat: item.lat,
+          lng: item.lng,
+          bbox: item.bbox,
+          recommended_zoom: item.recommended_zoom,
+          resolved_province_code: prov.province_code,
+          resolved_province_name: prov.name_vi,
+          vn2000: {
+            x_northing: Number(vn.x_northing.toFixed(3)),
+            y_easting: Number(vn.y_easting.toFixed(3)),
+            central_meridian_deg: prov.central_meridian_deg,
+          },
+          spatial_index: {
+            quadkey_l16: latLngToQuadkeyClient(item.lat, item.lng, 16),
+            h3_res8: latLngToH3Client(item.lat, item.lng, 8),
+          },
+          source: item.source,
+        },
+        inspectorOpen: true,
+        mapCenter: { lat: item.lat, lng: item.lng, zoom: item.recommended_zoom },
+        flyToTarget: {
+          lng: item.lng,
+          lat: item.lat,
+          zoom: item.recommended_zoom,
+          bbox: item.bbox,
+          nonce: Date.now(),
+        },
+      };
+    }),
+
+  locatingLabel: null,
+  setLocatingLabel: (locatingLabel) => set({ locatingLabel }),
 
   microExplore: null,
   setMicroExplore: (microExplore) => set({ microExplore }),
@@ -204,13 +291,18 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
     set((state) => ({
       selectedStreet,
       selectedFootprint: null,
+      inspectedPoint: selectedStreet ? null : state.inspectedPoint,
       inspectorTab: selectedStreet ? "detail" : state.inspectorTab,
       inspectorOpen: selectedStreet ? true : state.inspectorOpen,
+      mapCenter: selectedStreet
+        ? { lat: selectedStreet.center_lat, lng: selectedStreet.center_lng, zoom: 17 }
+        : state.mapCenter,
       flyToTarget: selectedStreet
         ? {
             lng: selectedStreet.center_lng,
             lat: selectedStreet.center_lat,
             zoom: 17,
+            bbox: null,
             nonce: Date.now(),
           }
         : state.flyToTarget,
@@ -220,13 +312,18 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
   setSelectedFootprint: (selectedFootprint) =>
     set((state) => ({
       selectedFootprint,
+      inspectedPoint: selectedFootprint ? null : state.inspectedPoint,
       inspectorTab: selectedFootprint ? "detail" : state.inspectorTab,
       inspectorOpen: selectedFootprint ? true : state.inspectorOpen,
+      mapCenter: selectedFootprint
+        ? { lat: selectedFootprint.polylabel_wgs84[1], lng: selectedFootprint.polylabel_wgs84[0], zoom: 19 }
+        : state.mapCenter,
       flyToTarget: selectedFootprint
         ? {
             lng: selectedFootprint.polylabel_wgs84[0],
             lat: selectedFootprint.polylabel_wgs84[1],
             zoom: 19,
+            bbox: null,
             nonce: Date.now(),
           }
         : state.flyToTarget,
@@ -328,10 +425,10 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
   setMapCenter: (mapCenter) => set({ mapCenter }),
 
   flyToTarget: null,
-  triggerFlyTo: (lng, lat, zoom) =>
+  triggerFlyTo: (lng, lat, zoom, bbox = null) =>
     set({
       mapCenter: { lat, lng, zoom },
-      flyToTarget: { lng, lat, zoom, nonce: Date.now() },
+      flyToTarget: { lng, lat, zoom, bbox, nonce: Date.now() },
     }),
 
   cursor: {

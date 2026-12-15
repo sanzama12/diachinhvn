@@ -25,6 +25,7 @@ import type {
   InspectedPointResult,
   LegalPrescreenResult,
   LocatedLocalityResult,
+  LocationSuggestionItem,
   MicroExploreResponse,
   ParcelVertexVN2000,
   ProvinceDivisionsResponse,
@@ -1075,6 +1076,12 @@ export const diachinhApi = {
     return apiFetch<LocatedLocalityResult>(
       `/provinces/${encodeURIComponent(provinceCode)}/locate?q=${encodeURIComponent(q)}`
     );
+  },
+
+  async suggestLocations(q: string, provinceCode?: string, limit = 8): Promise<LocationSuggestionItem[]> {
+    const qs = new URLSearchParams({ q: q.trim(), limit: String(limit) });
+    if (provinceCode) qs.set("province_code", provinceCode);
+    return apiFetch<LocationSuggestionItem[]>(`/provinces/suggest?${qs.toString()}`);
   },
 
   async microExploreArea(params: {
