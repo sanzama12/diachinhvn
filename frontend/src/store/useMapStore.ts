@@ -7,6 +7,7 @@ import type {
   AnalyzedParcelResult,
   BasemapMode,
   CustomOverlayLayer,
+  FastPlanningLookupResult,
   InspectedPointResult,
   LandUseCodeSpec,
   LocatedLocalityResult,
@@ -71,6 +72,14 @@ interface MapWorkspaceState {
   setInspectedPoint: (pt: InspectedPointResult | null) => void;
   isInspectingPoint: boolean;
   setIsInspectingPoint: (v: boolean) => void;
+
+  // Ultra-Fast RAM O(1) Planning Lookup & 3-Tier Alert State
+  fastPlanningResult: FastPlanningLookupResult | null;
+  setFastPlanningResult: (res: FastPlanningLookupResult | null) => void;
+  isCheckingPlanning: boolean;
+  setIsCheckingPlanning: (v: boolean) => void;
+  alertBannerDismissed: boolean;
+  setAlertBannerDismissed: (v: boolean) => void;
 
   // Send footprint vertices directly to VN-2000 Digitizer
   digitizerPrefillVertices: ParcelVertexVN2000[] | null;
@@ -150,6 +159,8 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
       selectedStreet: null,
       selectedFootprint: null,
       inspectedPoint: null,
+      fastPlanningResult: null,
+      alertBannerDismissed: false,
       mapCenter: { lat: prov.centroid_lat, lng: prov.centroid_lng, zoom: 12 },
       flyToTarget: { lng: prov.centroid_lng, lat: prov.centroid_lat, zoom: 12, nonce: Date.now() },
     });
@@ -230,6 +241,17 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
     })),
   isInspectingPoint: false,
   setIsInspectingPoint: (isInspectingPoint) => set({ isInspectingPoint }),
+
+  fastPlanningResult: null,
+  setFastPlanningResult: (fastPlanningResult) =>
+    set({
+      fastPlanningResult,
+      alertBannerDismissed: false,
+    }),
+  isCheckingPlanning: false,
+  setIsCheckingPlanning: (isCheckingPlanning) => set({ isCheckingPlanning }),
+  alertBannerDismissed: false,
+  setAlertBannerDismissed: (alertBannerDismissed) => set({ alertBannerDismissed }),
 
   digitizerPrefillVertices: null,
   sendFootprintToDigitizer: (fp) =>

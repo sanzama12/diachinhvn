@@ -117,14 +117,24 @@ class ImportStatePriceRequest(BaseModel):
     official_url: str
 
 
+class FastPlanningPoint(BaseModel):
+    lat: float = Field(..., ge=7.0, le=24.5)
+    lng: float = Field(..., ge=101.5, le=115.0)
+
+
+class FastPlanningBatchRequest(BaseModel):
+    province_code: str | None = None
+    points: list[FastPlanningPoint] = Field(..., min_length=1, max_length=50)
+
+
 class ImportZoningPolygonRequest(BaseModel):
     province_code: str
-    source_id: str
+    source_id: str | None = None
     land_code: str
     zone_name: str
     planning_period: str = "2021-2030"
     plan_scale: str = "1/2000"
-    area_sqm: float = Field(..., gt=0)
+    area_sqm: float = Field(default=0.0, ge=0)
     wgs84_ring: list[list[float]] = Field(..., min_length=3)
     source_agency: str
     legal_document: str

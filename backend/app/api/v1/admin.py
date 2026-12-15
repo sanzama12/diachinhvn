@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from ...core.cache import spatial_cache
 from ...core.security import require_admin
 from ...db.repository import repo
+from ...services.fast_planning_service import fast_planning_index
 from ...schemas.api_models import (
     CreateDataSourceRequest,
     FeatureFlagsUpdateRequest,
@@ -70,6 +71,7 @@ def add_official_source(
 ) -> dict[str, Any]:
     created = repo.create_data_source(payload.model_dump(), admin["user_id"], admin["full_name"])
     spatial_cache.invalidate_prefix("provinces:")
+    fast_planning_index.invalidate()
     return {"success": True, "data": created}
 
 
@@ -90,6 +92,7 @@ def import_official_zoning(
 ) -> dict[str, Any]:
     created = repo.import_zoning_polygon(payload.model_dump(), admin["user_id"], admin["full_name"])
     spatial_cache.invalidate_prefix("provinces:")
+    fast_planning_index.invalidate()
     return {"success": True, "data": created}
 
 

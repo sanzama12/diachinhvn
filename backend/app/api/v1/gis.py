@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 
 from diachinh_gis.land_use_tt08 import LAND_USE_TT08
 from diachinh_gis.ocr_parser import (
@@ -21,10 +21,16 @@ from diachinh_gis.vn2000 import vn2000_to_wgs84, wgs84_to_vn2000
 from ...core.security import require_approved_user, require_feature_flag
 from ...db.repository import repo
 from ...schemas.api_models import (
+    FastPlanningBatchRequest,
     ParcelAnalyzeRequest,
     TextParseRequest,
     VN2000TransformRequest,
     WGS84TransformRequest,
+)
+from ...services.fast_planning_service import (
+    decode_land_use_code,
+    fast_planning_index,
+    list_decoded_legend,
 )
 from ...services.micro_explore_service import explore_micro_area, inspect_point_micro
 
@@ -352,3 +358,106 @@ async def inspect_clicked_point(
     """Reverse-inspect any clicked point on the satellite map (VN-2000, road, ward, verified price)."""
     data = await inspect_point_micro(lat=lat, lng=lng, province_code=province_code)
     return {"success": True, "data": data}
+
+
+# ------------------------------------------------------------------
+# Ultra-Fast RAM O(1) Planning Lookup, 3-Tier Alert & TT08 Decoder
+# ------------------------------------------------------------------
+
+
+@router.get("/planning/fast-lookup")
+def fast_planning_lookup(
+    response: Response,
+    lat: float = Query(..., ge=7.0, le=24.5),
+    lng: float = Query(..., ge=101.5, le=115.0),
+    province_code: str | None = Query(default=None),
+    _user: dict[str, Any] = Depends(require_feature_flag("perm_planning_map")),
+) -> dict[str, Any]:
+    """
+    Ultra-fast (< 3ms RAM O(1) Grid Index) planning & 3-tier alert endpoint.
+    Clearly decodes Thông tư 08/2024 symbols and triggers `UNPUBLISHED_ALERT`
+    whenever the queried coordinate is NOT in official published state planning data.
+    """
+    try:
+        result = fast_planning_index.lookup_point(lat=lat, lng=lng, province_code=province_code)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "PROVINCE_NOT_FOUND", "message": str(exc)})
+
+    response.headers["Server-Timing"] = f"planning-ram;dur={result['latency_ms']}"
+    response.headers["Cache-Control"] = "public, s-maxage=60, stale-while-revalidate=300"
+    response.headers["X-Planning-Alert"] = result["alert_level"]
+    return {"success": True, "data": result}
+
+
+@router.post("/planning/fast-batch")
+def fast_planning_batch_lookup(
+    payload: FastPlanningBatchRequest,
+    response: Response,
+    _user: dict[str, Any] = Depends(require_feature_flag("perm_planning_map")),
+) -> dict[str, Any]:
+    """Evaluate up to 50 coordinates in a single O(1)-grid RAM pass (e.g. parcel corners / road axis)."""
+    try:
+        result = fast_planning_index.lookup_batch(
+            points=[(p.lat, p.lng) for p in payload.points],
+            province_code=payload.province_code,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "PROVINCE_NOT_FOUND", "message": str(exc)})
+
+    response.headers["Server-Timing"] = f"planning-batch-ram;dur={result['latency_ms']}"
+    return {"success": True, "data": result}
+
+
+@router.get("/planning/region-summary")
+def fast_planning_region_summary(
+    response: Response,
+    province_code: str = Query(...),
+    min_lng: float | None = Query(default=None),
+    min_lat: float | None = Query(default=None),
+    max_lng: float | None = Query(default=None),
+    max_lat: float | None = Query(default=None),
+    _user: dict[str, Any] = Depends(require_feature_flag("perm_planning_map")),
+) -> dict[str, Any]:
+    """Instant RAM regional summary by province or bounding box with Thông tư 08/2024 breakdown."""
+    bbox = (
+        (min_lng, min_lat, max_lng, max_lat)
+        if None not in (min_lng, min_lat, max_lng, max_lat)
+        else None
+    )
+    try:
+        result = fast_planning_index.lookup_region_summary(province_code=province_code, bbox=bbox)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "PROVINCE_NOT_FOUND", "message": str(exc)})
+
+    response.headers["Server-Timing"] = f"planning-region-ram;dur={result['latency_ms']}"
+    response.headers["Cache-Control"] = "public, s-maxage=60, stale-while-revalidate=300"
+    response.headers["X-Planning-Alert"] = result["alert_level"]
+    return {"success": True, "data": result}
+
+
+@router.get("/planning/decode/{land_code}")
+def decode_planning_symbol(
+    land_code: str,
+    response: Response,
+    _user: dict[str, Any] = Depends(require_approved_user),
+) -> dict[str, Any]:
+    """Instant O(1) plain-Vietnamese decoder for any Thông tư 08/2024/TT-BTNMT planning symbol."""
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    return {"success": True, "data": decode_land_use_code(land_code)}
+
+
+@router.get("/planning/legend")
+def get_planning_decoded_legend(
+    response: Response,
+    _user: dict[str, Any] = Depends(require_approved_user),
+) -> dict[str, Any]:
+    """Full Thông tư 08/2024/TT-BTNMT legend with plain-Vietnamese action guides & risk badges."""
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    return {
+        "success": True,
+        "data": list_decoded_legend(),
+        "meta": {
+            "standard": "Thông tư 08/2024/TT-BTNMT (Phụ lục II & Phụ lục V)",
+            "ram_index": fast_planning_index.stats(),
+        },
+    }

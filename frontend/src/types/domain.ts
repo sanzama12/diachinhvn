@@ -434,3 +434,81 @@ export interface InspectedPointResult {
   matched_state_price: MatchedStatePriceSummary | null;
   price_sync_status: "OFFICIAL_SYNCED" | "UNSYNCED";
 }
+
+export type PlanningAlertLevel = "OFFICIAL_VERIFIED" | "ACQUISITION_RISK_ALERT" | "UNPUBLISHED_ALERT";
+
+export interface DecodedLandUseDetail extends LandUseCodeSpec {
+  short_meaning: string;
+  action_summary: string;
+  risk_badge: string;
+}
+
+export interface UnpublishedPlanningAlert {
+  is_alert: boolean;
+  alert_code: string;
+  severity: string;
+  title_vi: string;
+  summary_vi: string;
+  possible_reasons_vi: string[];
+  recommended_actions: Array<{ label: string; url: string }>;
+}
+
+export interface FastPlanningZoneDetail extends SourceProvenance {
+  zoning_id: string;
+  zone_name: string;
+  planning_period: string;
+  plan_scale: string;
+  land_use: DecodedLandUseDetail;
+}
+
+export interface FastPlanningLookupResult {
+  lookup_mode: string;
+  latency_ms: number;
+  client_rtt_ms?: number;
+  index_version?: number;
+  province_code: string;
+  province_name: string;
+  wgs84: { lat: number; lng: number };
+  vn2000: {
+    x_northing: number;
+    y_easting: number;
+    central_meridian_deg: number;
+  };
+  spatial_index: {
+    quadkey_l16: string;
+    h3_res9: string;
+  };
+  is_official_public_data: boolean;
+  alert_level: PlanningAlertLevel;
+  alert_headline_vi: string;
+  primary_zone: FastPlanningZoneDetail | null;
+  all_matched_zones: Array<{
+    zoning_id: string;
+    zone_name: string;
+    land_use: DecodedLandUseDetail;
+    legal_document: string;
+  }>;
+  unpublished_alert: UnpublishedPlanningAlert | null;
+  official_portal_url: string;
+  national_portal_url: string;
+  available_sources: DataSourceRecord[];
+}
+
+export interface FastPlanningRegionSummary {
+  lookup_mode: string;
+  latency_ms: number;
+  province_code: string;
+  province_name: string;
+  is_official_public_data: boolean;
+  alert_level: PlanningAlertLevel;
+  total_zoning_polygons: number;
+  acquisition_risk_polygons: number;
+  land_code_breakdown: Array<{
+    land_use: DecodedLandUseDetail;
+    polygon_count: number;
+    total_area_sqm: number;
+  }>;
+  official_portal_url: string;
+  national_portal_url: string;
+  available_sources: DataSourceRecord[];
+}

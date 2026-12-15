@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef } from "react";
 import maplibregl from "maplibre-gl";
 
 import { diachinhApi } from "@/lib/api-client";
+import { PlanningAlertHUD } from "@/components/map/PlanningAlertHUD";
 import {
   computeSphericalPolygonAreaSqm,
   haversineDistanceMeters,
@@ -113,6 +114,8 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     inspectedPoint,
     setInspectedPoint,
     setIsInspectingPoint,
+    setFastPlanningResult,
+    setIsCheckingPlanning,
     activeParcel,
     locatedLocality,
     measureMode,
@@ -505,6 +508,21 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         return;
       }
 
+      const { lat, lng } = ev.lngLat;
+
+      // Always fire ultra-fast RAM O(1) planning & unpublished-alert check in parallel (< 5ms)
+      const fireFastPlanning = (targetLat: number, targetLng: number) => {
+        if (!useAuthStore.getState().hasPermission("perm_planning_map")) return;
+        setIsCheckingPlanning(true);
+        diachinhApi
+          .fastPlanningLookup(targetLat, targetLng, state.selectedProvince.province_code)
+          .then((res) => setFastPlanningResult(res))
+          .catch(() => {
+            // Keep UI resilient if permission changed or offline
+          })
+          .finally(() => setIsCheckingPlanning(false));
+      };
+
       // 1. Pick 2D or 3D building/lot footprint
       const fpHits = map.queryRenderedFeatures(ev.point, { layers: ["footprints-3d", "footprints-fill"] });
       if (fpHits.length > 0) {
@@ -512,6 +530,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         const fp = footprintLookupRef.current.get(fpId);
         if (fp) {
           setSelectedFootprint(fp);
+          fireFastPlanning(fp.polylabel_wgs84[1], fp.polylabel_wgs84[0]);
           return;
         }
       }
@@ -523,12 +542,13 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         const st = streetLookupRef.current.get(stId);
         if (st) {
           setSelectedStreet(st);
+          fireFastPlanning(st.center_lat, st.center_lng);
           return;
         }
       }
 
-      // 3. Reverse-inspect clicked point
-      const { lat, lng } = ev.lngLat;
+      // 3. Fire fast planning RAM lookup immediately + reverse-inspect clicked satellite point in parallel
+      fireFastPlanning(lat, lng);
       setIsInspectingPoint(true);
       try {
         const res = await diachinhApi.inspectPoint(lat, lng, state.selectedProvince.province_code);
@@ -954,6 +974,9 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         style={isHdEnhanced ? { filter: "contrast(1.06) saturate(1.06)" } : undefined}
         aria-label="Bản đồ địa chính vệ tinh Siêu nét 2x Retina & 3D DiaChinhVN Pro"
       />
+
+      {/* Ultra-Fast RAM Planning Alert & Thông tư 08/2024 Symbol HUD */}
+      <PlanningAlertHUD />
 
       {/* Ruler HUD */}
       {measureMode !== "none" && (

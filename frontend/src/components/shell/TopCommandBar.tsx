@@ -38,6 +38,7 @@ const NAV_TABS: Array<{
 export function TopCommandBar() {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
+  const hasPermission = useAuthStore((s) => s.hasPermission);
 
   const {
     activeTab,
@@ -52,6 +53,8 @@ export function TopCommandBar() {
     setMicroExplore,
     isScanningMicro,
     setIsScanningMicro,
+    setFastPlanningResult,
+    setIsCheckingPlanning,
     setInspectorTab,
     triggerFlyTo,
   } = useMapStore();
@@ -74,11 +77,27 @@ export function TopCommandBar() {
     staleTime: 1000 * 60 * 60,
   });
 
+  function fireFastPlanningCheck(lat: number, lng: number) {
+    if (!hasPermission("perm_planning_map")) return;
+    setIsCheckingPlanning(true);
+    diachinhApi
+      .fastPlanningLookup(lat, lng, selectedProvince.province_code)
+      .then((res) => setFastPlanningResult(res))
+      .catch(() => {
+        // Safe fallback if backend unavailable
+      })
+      .finally(() => setIsCheckingPlanning(false));
+  }
+
   async function locateAndScan(placeQuery: string, label: string, autoScan = true) {
     setLocating(true);
     try {
       const loc = await diachinhApi.locateInProvince(selectedProvince.province_code, placeQuery);
       setLocatedLocality({ ...loc, queryLabel: label });
+      if (loc.found) {
+        // Fire ultra-fast RAM O(1) planning & unpublished-alert check immediately in parallel!
+        fireFastPlanningCheck(loc.lat, loc.lng);
+      }
       if (autoScan && loc.found) {
         setIsScanningMicro(true);
         try {
@@ -113,6 +132,7 @@ export function TopCommandBar() {
       if (a >= 7 && a <= 24.5 && b >= 101 && b <= 115) {
         triggerFlyTo(b, a, 17);
         setActiveTab("map");
+        fireFastPlanningCheck(a, b);
         setIsScanningMicro(true);
         try {
           const explored = await diachinhApi.microExploreArea({

@@ -7,6 +7,7 @@ import {
   Database,
   ExternalLink,
   History,
+  Layers,
   Plus,
   ShieldCheck,
   Users,
@@ -15,7 +16,8 @@ import {
 
 import { LoadingSkeleton } from "@/components/ui/primitives";
 import { diachinhApi } from "@/lib/api-client";
-import { PROVINCES_34 } from "@/lib/provinces-34";
+import { LAND_USE_TT08 } from "@/lib/land-use-tt08";
+import { PROVINCES_34, getProvinceByCode } from "@/lib/provinces-34";
 import type { FeatureFlagKey } from "@/types/domain";
 
 const FLAG_META: Array<{ key: FeatureFlagKey; short: string; label: string }> = [
@@ -40,6 +42,19 @@ export function AdminPortalView() {
   const [srcEffectiveDate, setSrcEffectiveDate] = useState("2025-01-01");
   const [srcOfficialUrl, setSrcOfficialUrl] = useState("https://quyhoach.xaydung.gov.vn");
   const [srcEndpoint, setSrcEndpoint] = useState("");
+
+  // Official Zoning Polygon Publisher Form (auto-invalidates RAM O(1) index!)
+  const [zProv, setZProv] = useState("VN-HN");
+  const [zLandCode, setZLandCode] = useState("ODT");
+  const [zZoneName, setZZoneName] = useState("");
+  const [zCenterLat, setZCenterLat] = useState("21.0285");
+  const [zCenterLng, setZCenterLng] = useState("105.8542");
+  const [zRadiusM, setZRadiusM] = useState("250");
+  const [zAgency, setZAgency] = useState("UBND Thành phố Hà Nội");
+  const [zLegalDoc, setZLegalDoc] = useState("");
+  const [zEffectiveDate, setZEffectiveDate] = useState("2025-01-01");
+  const [zOfficialUrl, setZOfficialUrl] = useState("https://qhkhsdd.hanoi.gov.vn");
+  const [zSuccessMsg, setZSuccessMsg] = useState<string | null>(null);
 
   const { data: users = [], isLoading: loadingUsers } = useQuery({
     queryKey: ["admin-users"],
@@ -96,6 +111,44 @@ export function AdminPortalView() {
       setSrcLegalDoc("");
       setSrcEndpoint("");
       qc.invalidateQueries({ queryKey: ["admin-sources"] });
+      qc.invalidateQueries({ queryKey: ["admin-audit"] });
+    },
+  });
+
+  const zoningMut = useMutation({
+    mutationFn: () => {
+      const lat = parseFloat(zCenterLat);
+      const lng = parseFloat(zCenterLng);
+      const rad = Math.max(30, parseFloat(zRadiusM) || 250);
+      const dLat = rad / 111132.92;
+      const dLng = rad / (111319.49 * Math.cos((lat * Math.PI) / 180));
+      const ring: [number, number][] = [
+        [Number((lng - dLng).toFixed(7)), Number((lat - dLat).toFixed(7))],
+        [Number((lng + dLng).toFixed(7)), Number((lat - dLat).toFixed(7))],
+        [Number((lng + dLng).toFixed(7)), Number((lat + dLat).toFixed(7))],
+        [Number((lng - dLng).toFixed(7)), Number((lat + dLat).toFixed(7))],
+        [Number((lng - dLng).toFixed(7)), Number((lat - dLat).toFixed(7))],
+      ];
+      return diachinhApi.adminImportZoning({
+        province_code: zProv,
+        land_code: zLandCode,
+        zone_name: zZoneName.trim(),
+        planning_period: "2021-2030",
+        plan_scale: "1/2000",
+        wgs84_ring: ring,
+        source_agency: zAgency.trim(),
+        legal_document: zLegalDoc.trim(),
+        effective_date: zEffectiveDate,
+        official_url: zOfficialUrl.trim(),
+      });
+    },
+    onSuccess: (res) => {
+      setZSuccessMsg(
+        `Đã nạp vùng quy hoạch ${zLandCode} (${Math.round(res.area_sqm).toLocaleString("vi-VN")} m²) & làm mới chỉ mục RAM O(1) tức thì!`
+      );
+      setZZoneName("");
+      setZLegalDoc("");
+      qc.invalidateQueries({ queryKey: ["zoning"] });
       qc.invalidateQueries({ queryKey: ["admin-audit"] });
     },
   });
@@ -251,17 +304,182 @@ export function AdminPortalView() {
         </div>
       )}
 
-      {/* TAB 2: OFFICIAL DATA SOURCES REGISTRY (34 PROVINCES) */}
+      {/* TAB 2: OFFICIAL DATA SOURCES REGISTRY (34 PROVINCES) & VECTOR ZONING PUBLISHER */}
       {tab === "sources" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!srcName.trim() || !srcAgency.trim() || !srcLegalDoc.trim()) return;
-              sourceMut.mutate();
-            }}
-            className="lg:col-span-5 rounded-2xl border border-[#D4E6F1] bg-white p-5 space-y-3 text-xs"
-          >
+          <div className="lg:col-span-5 space-y-5">
+            {/* Official Vector Zoning Polygon Publisher -> Live RAM O(1) Index */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!zZoneName.trim() || !zAgency.trim() || !zLegalDoc.trim()) return;
+                setZSuccessMsg(null);
+                zoningMut.mutate();
+              }}
+              className="rounded-2xl border-[1.5px] border-[#0D2542] bg-[#FFFBE0]/40 p-5 space-y-3 text-xs shadow-[0_3px_0_rgba(13,37,66,0.12)]"
+            >
+              <div className="flex items-center gap-2">
+                <Layers className="w-4 h-4 text-[#0D2542]" />
+                <h2 className="text-sm font-extrabold text-[#0D2542]">
+                  Công bố Vùng Quy hoạch Chính thống (RAM O(1))
+                </h2>
+              </div>
+              <p className="text-[11px] text-[#415D78]">
+                Nạp đa giác quy hoạch kèm số Quyết định phê duyệt sẽ tự động làm mới chỉ mục RAM siêu tốc và hiển thị
+                màu chuẩn Thông tư 08/2024 trực tiếp trên bản đồ.
+              </p>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-semibold text-[#0D2542] mb-1">Tỉnh / TP</label>
+                  <select
+                    value={zProv}
+                    onChange={(e) => {
+                      const code = e.target.value;
+                      setZProv(code);
+                      const p = getProvinceByCode(code);
+                      setZCenterLat(String(p.centroid_lat));
+                      setZCenterLng(String(p.centroid_lng));
+                      setZAgency(`UBND ${p.name_vi}`);
+                      setZOfficialUrl(p.official_portal_url);
+                    }}
+                    className="w-full min-h-[38px] px-2.5 rounded-xl border border-[#B8DCF4] bg-white"
+                  >
+                    {PROVINCES_34.map((p) => (
+                      <option key={p.province_code} value={p.province_code}>
+                        {p.short_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-[#0D2542] mb-1">Ký hiệu TT 08/2024</label>
+                  <select
+                    value={zLandCode}
+                    onChange={(e) => setZLandCode(e.target.value)}
+                    className="w-full min-h-[38px] px-2.5 rounded-xl border border-[#B8DCF4] bg-white font-mono font-bold"
+                  >
+                    {LAND_USE_TT08.map((c) => (
+                      <option key={c.land_code} value={c.land_code}>
+                        {c.land_code} — {c.name_vi}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#0D2542] mb-1">Tên phân khu / ô quy hoạch *</label>
+                <input
+                  required
+                  value={zZoneName}
+                  onChange={(e) => setZZoneName(e.target.value)}
+                  placeholder="VD: Phân khu H1-1B · Ô đất ở đô thị ODT"
+                  className="w-full min-h-[38px] px-3 rounded-xl border border-[#B8DCF4] bg-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 font-mono tabular-data">
+                <div>
+                  <label className="block font-sans font-semibold text-[#0D2542] mb-1">Vĩ độ (Lat)</label>
+                  <input
+                    required
+                    value={zCenterLat}
+                    onChange={(e) => setZCenterLat(e.target.value)}
+                    className="w-full min-h-[36px] px-2 rounded-xl border border-[#B8DCF4] bg-white text-[11px]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-sans font-semibold text-[#0D2542] mb-1">Kinh độ (Lng)</label>
+                  <input
+                    required
+                    value={zCenterLng}
+                    onChange={(e) => setZCenterLng(e.target.value)}
+                    className="w-full min-h-[36px] px-2 rounded-xl border border-[#B8DCF4] bg-white text-[11px]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-sans font-semibold text-[#0D2542] mb-1">Bán kính (m)</label>
+                  <input
+                    required
+                    type="number"
+                    min={30}
+                    max={5000}
+                    value={zRadiusM}
+                    onChange={(e) => setZRadiusM(e.target.value)}
+                    className="w-full min-h-[36px] px-2 rounded-xl border border-[#B8DCF4] bg-white text-[11px]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-semibold text-[#0D2542] mb-1">Cơ quan phê duyệt *</label>
+                  <input
+                    required
+                    value={zAgency}
+                    onChange={(e) => setZAgency(e.target.value)}
+                    className="w-full min-h-[38px] px-3 rounded-xl border border-[#B8DCF4] bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[#0D2542] mb-1">Số Quyết định *</label>
+                  <input
+                    required
+                    value={zLegalDoc}
+                    onChange={(e) => setZLegalDoc(e.target.value)}
+                    placeholder="QĐ .../QĐ-UBND"
+                    className="w-full min-h-[38px] px-3 rounded-xl border border-[#B8DCF4] bg-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-semibold text-[#0D2542] mb-1">Ngày hiệu lực</label>
+                  <input
+                    type="date"
+                    value={zEffectiveDate}
+                    onChange={(e) => setZEffectiveDate(e.target.value)}
+                    className="w-full min-h-[38px] px-3 rounded-xl border border-[#B8DCF4] bg-white tabular-data"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[#0D2542] mb-1">Cổng công khai gốc *</label>
+                  <input
+                    required
+                    type="url"
+                    value={zOfficialUrl}
+                    onChange={(e) => setZOfficialUrl(e.target.value)}
+                    className="w-full min-h-[38px] px-3 rounded-xl border border-[#B8DCF4] bg-white font-mono text-[11px]"
+                  />
+                </div>
+              </div>
+
+              {zSuccessMsg && (
+                <div className="rounded-xl bg-emerald-50 border border-emerald-300 px-3 py-2 text-[11px] font-semibold text-[#047857]">
+                  {zSuccessMsg}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={zoningMut.isPending}
+                className="cabin-btn-sky w-full min-h-[40px] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                {zoningMut.isPending ? "Đang nạp vào RAM O(1)..." : "Công bố Vùng Quy hoạch & Cập nhật Bản đồ"}
+              </button>
+            </form>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!srcName.trim() || !srcAgency.trim() || !srcLegalDoc.trim()) return;
+                sourceMut.mutate();
+              }}
+              className="rounded-2xl border border-[#D4E6F1] bg-white p-5 space-y-3 text-xs"
+            >
             <h2 className="text-sm font-bold text-[#1B4965]">Đăng ký Nguồn dữ liệu Công khai Chính thống</h2>
             <p className="text-[11px] text-[#475569]">
               Bắt buộc đính kèm cơ quan ban hành, số Quyết định và đường dẫn gốc để đảm bảo chính sách Zero-Hallucination.
@@ -377,6 +595,7 @@ export function AdminPortalView() {
               Lưu nguồn dữ liệu chính thức
             </button>
           </form>
+          </div>
 
           <div className="lg:col-span-7 space-y-3">
             {loadingSources ? (

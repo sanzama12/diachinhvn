@@ -16,7 +16,10 @@ import type {
   AnalyzedParcelResult,
   AuditLogEntry,
   DataSourceRecord,
+  DecodedLandUseDetail,
   DistrictWardsResponse,
+  FastPlanningLookupResult,
+  FastPlanningRegionSummary,
   FeatureFlags,
   HeatIndexMetricRecord,
   InspectedPointResult,
@@ -1097,5 +1100,48 @@ export const diachinhApi = {
     const qs = new URLSearchParams({ lat: String(lat), lng: String(lng) });
     if (provinceCode) qs.set("province_code", provinceCode);
     return apiFetch<InspectedPointResult>(`/gis/inspect-point?${qs.toString()}`);
+  },
+
+  async fastPlanningLookup(lat: number, lng: number, provinceCode?: string): Promise<FastPlanningLookupResult> {
+    const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const qs = new URLSearchParams({ lat: String(lat), lng: String(lng) });
+    if (provinceCode) qs.set("province_code", provinceCode);
+    const data = await apiFetch<FastPlanningLookupResult>(`/gis/planning/fast-lookup?${qs.toString()}`);
+    const rtt = Number(((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0).toFixed(1));
+    return { ...data, client_rtt_ms: rtt };
+  },
+
+  async fastPlanningRegionSummary(provinceCode: string): Promise<FastPlanningRegionSummary> {
+    return apiFetch<FastPlanningRegionSummary>(
+      `/gis/planning/region-summary?province_code=${encodeURIComponent(provinceCode)}`
+    );
+  },
+
+  async getPlanningLegend(): Promise<DecodedLandUseDetail[]> {
+    return apiFetch<DecodedLandUseDetail[]>("/gis/planning/legend");
+  },
+
+  async decodePlanningSymbol(landCode: string): Promise<DecodedLandUseDetail> {
+    return apiFetch<DecodedLandUseDetail>(`/gis/planning/decode/${encodeURIComponent(landCode)}`);
+  },
+
+  async adminImportZoning(payload: {
+    province_code: string;
+    source_id?: string | null;
+    land_code: string;
+    zone_name: string;
+    planning_period?: string;
+    plan_scale?: string;
+    area_sqm?: number;
+    wgs84_ring: [number, number][];
+    source_agency: string;
+    legal_document: string;
+    effective_date: string;
+    official_url: string;
+  }): Promise<{ zoning_id: string; bbox: number[]; area_sqm: number }> {
+    return apiFetch<{ zoning_id: string; bbox: number[]; area_sqm: number }>("/admin/import/zoning", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
   },
 };

@@ -851,7 +851,30 @@ class DiaChinhRepository:
         c_lat = sum(lats) / len(lats)
         c_lng = sum(lngs) / len(lngs)
 
+        # Auto-compute approximate planar area_sqm from WGS84 ring when not explicitly provided
+        area_sqm = float(payload.get("area_sqm") or 0.0)
+        if area_sqm <= 0.0 and len(ring) >= 3:
+            import math
+            cos_lat = math.cos(math.radians(c_lat))
+            m_per_deg_lat = 111_132.92
+            m_per_deg_lng = 111_319.49 * cos_lat
+            pts = [(float(p[0]) * m_per_deg_lng, float(p[1]) * m_per_deg_lat) for p in ring]
+            shoelace = 0.0
+            for idx in range(len(pts)):
+                x1, y1 = pts[idx]
+                x2, y2 = pts[(idx + 1) % len(pts)]
+                shoelace += x1 * y2 - x2 * y1
+            area_sqm = round(abs(shoelace) * 0.5, 2)
+
         with self._connect() as conn:
+            resolved_source_id = (payload.get("source_id") or "").strip()
+            if not resolved_source_id:
+                src_row = conn.execute(
+                    "SELECT source_id FROM data_sources WHERE province_code = ? AND data_domain = 'PLANNING_MAP' LIMIT 1",
+                    (payload["province_code"].upper(),),
+                ).fetchone()
+                resolved_source_id = src_row["source_id"] if src_row else "src-moc-national"
+
             conn.execute(
                 """
                 INSERT INTO zoning_polygons (
@@ -864,7 +887,7 @@ class DiaChinhRepository:
                 (
                     zoning_id,
                     payload["province_code"].upper(),
-                    payload["source_id"],
+                    resolved_source_id,
                     payload["land_code"].upper(),
                     payload["zone_name"],
                     payload.get("planning_period", "2021-2030"),
@@ -872,7 +895,7 @@ class DiaChinhRepository:
                     payload.get("max_density_pct"),
                     payload.get("max_floors"),
                     payload.get("road_setback_m"),
-                    float(payload.get("area_sqm", 0.0)),
+                    area_sqm,
                     json.dumps(ring),
                     json.dumps(bbox),
                     latlng_to_h3_cell(c_lat, c_lng, 7),
@@ -892,8 +915,9 @@ class DiaChinhRepository:
                 "province_code": payload["province_code"],
                 "land_code": payload["land_code"],
                 "zone_name": payload["zone_name"],
+                "area_sqm": area_sqm,
             })
-        return {"zoning_id": zoning_id, "bbox": bbox}
+        return {"zoning_id": zoning_id, "bbox": bbox, "area_sqm": area_sqm}
 
     def save_parcel(self, payload: dict[str, Any], user_id: str | None) -> dict[str, Any]:
         parcel_id = str(uuid.uuid4())

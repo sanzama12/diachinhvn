@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   ArrowRight,
   Building2,
   Check,
@@ -17,6 +19,8 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  Siren,
+  Zap,
 } from "lucide-react";
 
 import {
@@ -31,7 +35,7 @@ import { formatMeridianDMS } from "@/lib/provinces-34";
 import { formatVnd } from "@/lib/vn2000-client";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useMapStore } from "@/store/useMapStore";
-import type { ZoningPolygonRecord } from "@/types/domain";
+import type { DecodedLandUseDetail, ZoningPolygonRecord } from "@/types/domain";
 
 function foldVi(s: string): string {
   return s
@@ -59,6 +63,10 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
     setSelectedFootprint,
     inspectedPoint,
     isInspectingPoint,
+    fastPlanningResult,
+    setFastPlanningResult,
+    isCheckingPlanning,
+    setIsCheckingPlanning,
     activeParcel,
     selectedLandCode,
     setSelectedLandCode,
@@ -68,9 +76,62 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
 
   const [exploreListMode, setExploreListMode] = useState<"streets" | "footprints">("streets");
   const [filterText, setFilterText] = useState("");
+  const [symbolQuery, setSymbolQuery] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const canPlanning = hasPermission("perm_planning_map");
+
+  const { data: decodedLegend } = useQuery({
+    queryKey: ["planning-decoded-legend"],
+    queryFn: () => diachinhApi.getPlanningLegend(),
+    staleTime: 1000 * 60 * 60,
+  });
+
+  const fullDecodedSymbols: DecodedLandUseDetail[] = useMemo(() => {
+    if (decodedLegend && decodedLegend.length > 0) return decodedLegend;
+    return LAND_USE_TT08.map((s) => ({
+      ...s,
+      short_meaning: `Quy hoạch ${s.name_vi}`,
+      action_summary: s.legal_explanation,
+      risk_badge: s.is_public_acquisition
+        ? "ĐẤT CÔNG / THU HỒI"
+        : s.is_buildable
+          ? "AN TOÀN XÂY DỰNG"
+          : "THEO QUY HOẠCH",
+    }));
+  }, [decodedLegend]);
+
+  const filteredSymbols = useMemo(() => {
+    const q = foldVi(symbolQuery.trim());
+    if (!q) return fullDecodedSymbols;
+    return fullDecodedSymbols.filter((s) =>
+      foldVi(`${s.land_code} ${s.name_vi} ${s.short_meaning} ${s.risk_badge} ${s.action_summary}`).includes(q)
+    );
+  }, [fullDecodedSymbols, symbolQuery]);
+
+  const activeDecodedSymbol = useMemo(() => {
+    if (!selectedLandCode) return fullDecodedSymbols[0] || null;
+    return (
+      fullDecodedSymbols.find((s) => s.land_code === selectedLandCode.land_code) ||
+      fullDecodedSymbols[0] ||
+      null
+    );
+  }, [fullDecodedSymbols, selectedLandCode]);
+
+  async function runFastPlanningCheckAtCenter() {
+    if (!canPlanning) return;
+    setIsCheckingPlanning(true);
+    try {
+      const res = await diachinhApi.fastPlanningLookup(
+        mapCenter.lat,
+        mapCenter.lng,
+        selectedProvince.province_code
+      );
+      setFastPlanningResult(res);
+    } finally {
+      setIsCheckingPlanning(false);
+    }
+  }
 
   const filteredStreets = useMemo(() => {
     const list = microExplore?.streets || [];
@@ -140,13 +201,24 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
           <button
             type="button"
             onClick={() => setInspectorTab("planning")}
-            className={`h-[32px] rounded-full text-xs font-bold transition-colors cursor-pointer ${
+            className={`relative h-[32px] rounded-full text-xs font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1 ${
               inspectorTab === "planning"
                 ? "bg-[#0D2542] text-[#FFF6BC]"
                 : "text-[#0D2542] hover:bg-[#EFF8FF]"
             }`}
           >
-            Quy hoạch
+            <span>Quy hoạch</span>
+            {fastPlanningResult && (
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  fastPlanningResult.alert_level === "ACQUISITION_RISK_ALERT"
+                    ? "bg-red-500 animate-pulse"
+                    : fastPlanningResult.alert_level === "UNPUBLISHED_ALERT"
+                      ? "bg-amber-400 animate-pulse"
+                      : "bg-emerald-400"
+                }`}
+              />
+            )}
           </button>
         </div>
       </div>
@@ -636,46 +708,54 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
         )}
 
         {/* ============================================================
-            TAB 3: PROVINCE OVERVIEW & THÔNG TƯ 08/2024 LAND-USE DECODER
+            TAB 3: ULTRA-FAST PLANNING ALERT ENGINE & TT 08/2024 DECODER
            ============================================================ */}
         {inspectorTab === "planning" && (
           <div className="space-y-4">
-            <div className="rounded-2xl border border-[#BAE6FD] bg-[#F0F9FF] p-4 space-y-2.5">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <span className="text-[10px] font-bold text-[#0369A1] bg-white px-2 py-0.5 rounded border border-[#BAE6FD]">
-                    {selectedProvince.admin_type} · {selectedProvince.province_code}
-                  </span>
-                  <h3 className="text-base font-bold text-[#0C4A6E] mt-1">{selectedProvince.name_vi}</h3>
-                  <p className="text-[11px] text-[#475569]">
-                    {selectedProvince.is_merged
-                      ? `Hợp nhất từ: ${selectedProvince.merged_from.join(", ")}`
-                      : selectedProvince.region}
-                  </p>
-                </div>
+            {/* Soft Light Cabin Framed Header Card: Fast RAM Planning Engine */}
+            <div className="rounded-2xl border-[1.5px] border-[#0D2542] shadow-[0_3px_0_rgba(13,37,66,0.14)] overflow-hidden bg-white">
+              <div className="px-3.5 py-2 bg-[#FFFBE0] border-b border-[#0D2542]/20 flex items-center justify-between gap-2">
+                <span className="text-[10.5px] font-extrabold tracking-wide text-[#0D2542] uppercase inline-flex items-center gap-1.5">
+                  <Zap className="w-3.5 h-3.5 text-[#D97706]" />
+                  TRA CỨU QUY HOẠCH SIÊU TỐC (RAM O(1))
+                </span>
                 <a
                   href={selectedProvince.official_portal_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="shrink-0 w-9 h-9 rounded-xl bg-white hover:bg-[#E0F2FE] border border-[#BAE6FD] flex items-center justify-center text-[#0284C7]"
-                  title="Mở Cổng Quy hoạch Tỉnh"
+                  className="text-[10.5px] font-bold text-[#0284C7] hover:underline inline-flex items-center gap-1"
                 >
-                  <ExternalLink className="w-4 h-4" />
+                  Cổng {selectedProvince.short_name} <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-xs tabular-data">
-                <div className="rounded-xl bg-white p-2.5 border border-[#BAE6FD]">
-                  <div className="text-[10px] text-[#64748B]">Kinh tuyến trục VN-2000</div>
-                  <div className="font-mono font-bold text-[#0C4A6E]">
-                    {formatMeridianDMS(selectedProvince.central_meridian_deg)} (3°)
+              <div className="p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <div>
+                    <div className="font-extrabold text-[#0D2542]">{selectedProvince.name_vi}</div>
+                    <div className="text-[10.5px] text-[#415D78] font-mono tabular-data">
+                      VN-2000: {formatMeridianDMS(selectedProvince.central_meridian_deg)} (3°) ·{" "}
+                      {zoningPolygons.length > 0 ? `${zoningPolygons.length} vùng vector` : "Chưa có vector công khai"}
+                    </div>
                   </div>
                 </div>
-                <div className="rounded-xl bg-white p-2.5 border border-[#BAE6FD]">
-                  <div className="text-[10px] text-[#64748B]">Lớp quy hoạch vector</div>
-                  <div className="font-bold text-[#0C4A6E]">
-                    {zoningPolygons.length > 0 ? `${zoningPolygons.length} vùng` : "Chưa đồng bộ"}
-                  </div>
-                </div>
+
+                {canPlanning && (
+                  <button
+                    type="button"
+                    onClick={runFastPlanningCheckAtCenter}
+                    disabled={isCheckingPlanning}
+                    className="cabin-btn-sky w-full h-[38px] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    {isCheckingPlanning ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Zap className="w-4 h-4" />
+                    )}
+                    {isCheckingPlanning
+                      ? "Đang bắn API RAM kiểm tra..."
+                      : "Bắn API soi Quy hoạch tâm bản đồ (<5ms)"}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -683,21 +763,158 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
               <LockedFeatureCard
                 featureTitle="Bản đồ Quy hoạch & Giải mã Thông tư 08/2024"
                 flagKey="perm_planning_map"
-                description="Liên hệ Admin để mở quyền xem lớp quy hoạch công khai và bảng giải mã ký hiệu đất."
+                description="Liên hệ Admin để mở quyền xem lớp quy hoạch công khai, cảnh báo quy hoạch chưa công khai và giải mã ký hiệu đất."
               />
             ) : (
               <>
-                <div className="rounded-2xl border border-[#BAE6FD] bg-white p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-bold text-[#0C4A6E]">Giải mã Ký hiệu Đất (TT 08/2024/TT-BTNMT)</h4>
-                    <span className="text-[10px] font-semibold text-[#0369A1] bg-[#E0F2FE] px-2 py-0.5 rounded-full">
+                {/* Live 3-Tier Planning Lookup Result Card */}
+                {fastPlanningResult && (
+                  <div
+                    className={`rounded-2xl border-2 p-3.5 space-y-2.5 text-xs ${
+                      fastPlanningResult.alert_level === "ACQUISITION_RISK_ALERT"
+                        ? "border-[#DC2626] bg-[#FEF2F2]"
+                        : fastPlanningResult.alert_level === "UNPUBLISHED_ALERT"
+                          ? "border-[#D97706] bg-[#FFFBEB]"
+                          : "border-[#059669] bg-[#ECFDF5]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1.5 font-extrabold text-[11px] uppercase ${
+                          fastPlanningResult.alert_level === "ACQUISITION_RISK_ALERT"
+                            ? "text-[#B91C1C]"
+                            : fastPlanningResult.alert_level === "UNPUBLISHED_ALERT"
+                              ? "text-[#B45309]"
+                              : "text-[#047857]"
+                        }`}
+                      >
+                        {fastPlanningResult.alert_level === "ACQUISITION_RISK_ALERT" ? (
+                          <Siren className="w-4 h-4 animate-pulse" />
+                        ) : fastPlanningResult.alert_level === "UNPUBLISHED_ALERT" ? (
+                          <AlertTriangle className="w-4 h-4 animate-pulse" />
+                        ) : (
+                          <ShieldCheck className="w-4 h-4" />
+                        )}
+                        {fastPlanningResult.alert_level === "ACQUISITION_RISK_ALERT"
+                          ? "BÁO ĐỘNG ĐẤT CÔNG / THU HỒI"
+                          : fastPlanningResult.alert_level === "UNPUBLISHED_ALERT"
+                            ? "BÁO ĐỘNG CHƯA CÔNG KHAI"
+                            : "ĐÃ ĐỐI CHIẾU CÔNG KHAI"}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-[#0D2542] text-[#FFF6BC] font-mono text-[10px] font-bold tabular-data">
+                        ⚡ {fastPlanningResult.latency_ms.toFixed(1)}ms
+                      </span>
+                    </div>
+
+                    {fastPlanningResult.primary_zone ? (
+                      <div className="space-y-2.5">
+                        <div className="flex items-start gap-2.5 bg-white rounded-xl border border-[#0D2542]/20 p-2.5">
+                          <div
+                            className="shrink-0 w-11 h-11 rounded-lg border-[1.5px] border-[#0D2542] flex items-center justify-center font-mono font-black text-xs text-[#0D2542]"
+                            style={{ backgroundColor: fastPlanningResult.primary_zone.land_use.hex_color }}
+                          >
+                            {fastPlanningResult.primary_zone.land_use.land_code}
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="font-extrabold text-[#0D2542]">
+                              {fastPlanningResult.primary_zone.land_use.short_meaning}
+                            </div>
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                fastPlanningResult.primary_zone.land_use.is_public_acquisition
+                                  ? "bg-red-100 text-[#B91C1C]"
+                                  : "bg-emerald-100 text-[#047857]"
+                              }`}
+                            >
+                              {fastPlanningResult.primary_zone.land_use.risk_badge}
+                            </span>
+                            <p className="text-[11px] text-[#334155] leading-relaxed">
+                              {fastPlanningResult.primary_zone.land_use.action_summary}
+                            </p>
+                          </div>
+                        </div>
+
+                        {fastPlanningResult.all_matched_zones.length > 1 && (
+                          <div className="space-y-1">
+                            <div className="text-[10.5px] font-bold text-[#0D2542]">
+                              Chồng lấn {fastPlanningResult.all_matched_zones.length} lớp quy hoạch tại điểm này:
+                            </div>
+                            {fastPlanningResult.all_matched_zones.map((mz) => (
+                              <div
+                                key={mz.zoning_id}
+                                className="flex items-center gap-2 bg-white/80 rounded-lg px-2 py-1 border border-black/10 text-[11px]"
+                              >
+                                <span
+                                  className="w-3 h-3 rounded-xs border border-black/20 shrink-0"
+                                  style={{ backgroundColor: mz.land_use.hex_color }}
+                                />
+                                <span className="font-mono font-bold text-[#0D2542]">{mz.land_use.land_code}</span>
+                                <span className="truncate text-[#334155]">{mz.zone_name}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <ProvenanceCard source={fastPlanningResult.primary_zone} />
+                      </div>
+                    ) : (
+                      fastPlanningResult.unpublished_alert && (
+                        <div className="space-y-2">
+                          <p className="font-semibold text-[#78350F] leading-relaxed">
+                            {fastPlanningResult.unpublished_alert.summary_vi}
+                          </p>
+                          <ul className="space-y-1 text-[11px] text-[#78350F] list-disc pl-4">
+                            {fastPlanningResult.unpublished_alert.possible_reasons_vi.map((reason, idx) => (
+                              <li key={idx} className="leading-snug">
+                                {reason}
+                              </li>
+                            ))}
+                          </ul>
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {fastPlanningResult.unpublished_alert.recommended_actions.map((act) => (
+                              <a
+                                key={act.url}
+                                href={act.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white hover:bg-[#FFF6BC] border border-[#0D2542] text-[10.5px] font-bold text-[#0D2542]"
+                              >
+                                <ExternalLink className="w-3 h-3 text-[#B45309]" />
+                                {act.label}
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                      )
+                    )}
+                  </div>
+                )}
+
+                {/* Complete 21-Code Thông tư 08/2024 Live Symbol Decoder */}
+                <div className="rounded-2xl border-[1.5px] border-[#0D2542]/25 bg-white p-3.5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-extrabold text-[#0D2542]">
+                      Giải mã 21 Ký hiệu Quy hoạch (TT 08/2024)
+                    </h4>
+                    <span className="text-[10px] font-bold text-[#0D2542] bg-[#FFF6BC] border border-[#0D2542]/30 px-2 py-0.5 rounded-full">
                       Phụ lục II &amp; V
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {LAND_USE_TT08.slice(0, 16).map((item) => {
-                      const active = selectedLandCode?.land_code === item.land_code;
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[#52A4E0] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={symbolQuery}
+                      onChange={(e) => setSymbolQuery(e.target.value)}
+                      placeholder="Gõ ký hiệu: ODT, DGT, CQP, CLN, mở đường, thu hồi..."
+                      className="w-full h-[36px] pl-8 pr-3 rounded-full border border-[#B8DCF4] bg-[#F8FCFF] text-xs focus:bg-white focus:border-[#0D2542] outline-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-1.5 max-h-[168px] overflow-y-auto pr-0.5">
+                    {filteredSymbols.map((item) => {
+                      const active = activeDecodedSymbol?.land_code === item.land_code;
                       return (
                         <button
                           key={item.land_code}
@@ -705,50 +922,90 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                           onClick={() => setSelectedLandCode(item)}
                           className={`px-2 py-1.5 rounded-lg border text-left transition-all cursor-pointer ${
                             active
-                              ? "border-[#0C4A6E] bg-[#E0F2FE] ring-1 ring-[#0EA5E9]"
-                              : "border-[#E0F2FE] bg-[#F8FCFF] hover:bg-[#E0F2FE]"
+                              ? "border-[#0D2542] bg-[#FFFBE0] ring-1 ring-[#0D2542]"
+                              : item.is_public_acquisition
+                                ? "border-red-200 bg-red-50/40 hover:bg-red-50"
+                                : "border-[#E0F2FE] bg-[#F8FCFF] hover:bg-[#E0F2FE]"
                           }`}
                         >
                           <div className="flex items-center gap-1.5">
                             <span
-                              className="w-3 h-3 rounded-xs border border-black/15 shrink-0"
+                              className="w-3 h-3 rounded-xs border border-black/20 shrink-0"
                               style={{ backgroundColor: item.hex_color }}
                             />
-                            <span className="text-[11px] font-mono font-bold text-[#0C4A6E]">{item.land_code}</span>
+                            <span className="text-[11px] font-mono font-extrabold text-[#0D2542]">
+                              {item.land_code}
+                            </span>
                           </div>
                         </button>
                       );
                     })}
                   </div>
 
-                  {selectedLandCode && (
-                    <div className="rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] p-3 text-xs space-y-2">
-                      <div className="flex items-center justify-between">
-                        <div className="font-bold text-[#0C4A6E]">
-                          {selectedLandCode.land_code} — {selectedLandCode.name_vi}
+                  {activeDecodedSymbol && (
+                    <div
+                      className={`rounded-xl border p-3 text-xs space-y-2 ${
+                        activeDecodedSymbol.is_public_acquisition
+                          ? "border-red-300 bg-[#FEF2F2]"
+                          : "border-[#B8DCF4] bg-[#EFF8FF]"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="w-7 h-7 rounded-lg border-[1.5px] border-[#0D2542] flex items-center justify-center font-mono font-black text-[10px] text-[#0D2542] shrink-0"
+                            style={{ backgroundColor: activeDecodedSymbol.hex_color }}
+                          >
+                            {activeDecodedSymbol.land_code}
+                          </span>
+                          <div>
+                            <div className="font-extrabold text-[#0D2542] leading-tight">
+                              {activeDecodedSymbol.short_meaning}
+                            </div>
+                            <div className="text-[10px] text-[#475569] font-mono">
+                              RGB({activeDecodedSymbol.rgb.join(",")}) · {activeDecodedSymbol.land_group}
+                            </div>
+                          </div>
                         </div>
-                        <span className="font-mono text-[10px] text-[#475569]">
-                          RGB({selectedLandCode.rgb.join(",")})
-                        </span>
                       </div>
+
                       <div className="flex flex-wrap gap-1.5">
-                        {selectedLandCode.is_buildable && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-[#059669] text-[10.5px] font-semibold">
-                            <CheckCircle2 className="w-3 h-3" /> Cho phép xây dựng
-                          </span>
-                        )}
-                        {selectedLandCode.is_public_acquisition && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 text-[#DC2626] text-[10.5px] font-semibold">
-                            <ShieldAlert className="w-3 h-3" /> Đất công / Thu hồi
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                            activeDecodedSymbol.is_public_acquisition
+                              ? "bg-red-100 text-[#B91C1C]"
+                              : activeDecodedSymbol.is_buildable
+                                ? "bg-emerald-100 text-[#047857]"
+                                : "bg-amber-100 text-[#B45309]"
+                          }`}
+                        >
+                          {activeDecodedSymbol.is_public_acquisition ? (
+                            <ShieldAlert className="w-3 h-3" />
+                          ) : activeDecodedSymbol.is_buildable ? (
+                            <CheckCircle2 className="w-3 h-3" />
+                          ) : (
+                            <AlertTriangle className="w-3 h-3" />
+                          )}
+                          {activeDecodedSymbol.risk_badge}
+                        </span>
+                        {activeDecodedSymbol.is_convertible && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white border border-[#B8DCF4] text-[#0D2542] text-[10px] font-semibold">
+                            Có thể xem xét chuyển mục đích
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-[#334155] leading-relaxed">{selectedLandCode.legal_explanation}</p>
+
+                      <p className="text-[11.5px] font-medium text-[#0D2542] leading-relaxed">
+                        {activeDecodedSymbol.action_summary}
+                      </p>
+                      <p className="text-[11px] text-[#475569] leading-relaxed">
+                        {activeDecodedSymbol.legal_explanation}
+                      </p>
                     </div>
                   )}
                 </div>
 
-                {zoningPolygons.length === 0 && (
+                {zoningPolygons.length === 0 && !fastPlanningResult && (
                   <NoOfficialSourceCard
                     province={selectedProvince}
                     onUploadAction={() => setActiveTab("digitizer")}

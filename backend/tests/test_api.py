@@ -160,8 +160,135 @@ def test_zero_hallucination_unsynced_province_and_legal_prescreen() -> None:
     assert red.json()["data"]["readiness_level"] == "RED"
 
 
+def test_fast_planning_ram_lookup_3_tier_alerts_and_tt08_decoder() -> None:
+    admin_headers = {"Authorization": f"Bearer {_login('admin@diachinhvn.vn', 'Admin@2026')['access_token']}"}
+
+    # 1. Unsynced coordinate -> MUST trigger UNPUBLISHED_ALERT in RAM (< 20ms) with Server-Timing header
+    unpub = client.get(
+        "/api/v1/gis/planning/fast-lookup?lat=21.0285&lng=105.8542&province_code=VN-HN",
+        headers=admin_headers,
+    )
+    assert unpub.status_code == 200, unpub.text
+    assert "planning-ram;dur=" in unpub.headers.get("server-timing", "")
+    assert unpub.headers.get("x-planning-alert") == "UNPUBLISHED_ALERT"
+    u_data = unpub.json()["data"]
+    assert u_data["alert_level"] == "UNPUBLISHED_ALERT"
+    assert u_data["is_official_public_data"] is False
+    assert u_data["unpublished_alert"]["is_alert"] is True
+    assert u_data["latency_ms"] < 20.0
+
+    # 2. Admin imports an official ODT polygon & an overlapping DGT road-widening polygon -> RAM auto-invalidates!
+    odt_imp = client.post(
+        "/api/v1/admin/import/zoning",
+        headers=admin_headers,
+        json={
+            "province_code": "VN-HN",
+            "land_code": "ODT",
+            "zone_name": "Phân khu đô thị H1-1B (Ô đất ở đô thị thử nghiệm)",
+            "planning_period": "2021-2030",
+            "plan_scale": "1/2000",
+            "wgs84_ring": [
+                [105.8400, 21.0200],
+                [105.8460, 21.0200],
+                [105.8460, 21.0260],
+                [105.8400, 21.0260],
+                [105.8400, 21.0200],
+            ],
+            "source_agency": "UBND TP. Hà Nội",
+            "legal_document": "QĐ 1357/QĐ-UBND (Quy hoạch phân khu H1-1B)",
+            "effective_date": "2021-03-19",
+            "official_url": "https://quyhoach.hanoi.vn",
+        },
+    )
+    assert odt_imp.status_code == 201, odt_imp.text
+    assert odt_imp.json()["data"]["area_sqm"] > 1000
+
+    dgt_imp = client.post(
+        "/api/v1/admin/import/zoning",
+        headers=admin_headers,
+        json={
+            "province_code": "VN-HN",
+            "land_code": "DGT",
+            "zone_name": "Hành lang mở rộng đường giao thông H1-1B",
+            "planning_period": "2021-2030",
+            "plan_scale": "1/2000",
+            "wgs84_ring": [
+                [105.8440, 21.0240],
+                [105.8470, 21.0240],
+                [105.8470, 21.0270],
+                [105.8440, 21.0270],
+                [105.8440, 21.0240],
+            ],
+            "source_agency": "UBND TP. Hà Nội",
+            "legal_document": "QĐ 1357/QĐ-UBND (Chỉ giới đường đỏ H1-1B)",
+            "effective_date": "2021-03-19",
+            "official_url": "https://quyhoach.hanoi.vn",
+        },
+    )
+    assert dgt_imp.status_code == 201, dgt_imp.text
+
+    # 3. Lookup inside pure ODT -> OFFICIAL_VERIFIED
+    odt_hit = client.get(
+        "/api/v1/gis/planning/fast-lookup?lat=21.0220&lng=105.8420&province_code=VN-HN",
+        headers=admin_headers,
+    )
+    assert odt_hit.status_code == 200
+    assert odt_hit.json()["data"]["alert_level"] == "OFFICIAL_VERIFIED"
+    assert odt_hit.json()["data"]["primary_zone"]["land_use"]["land_code"] == "ODT"
+    assert odt_hit.json()["data"]["primary_zone"]["land_use"]["is_buildable"] is True
+
+    # 4. Lookup inside ODT + DGT overlap -> DGT prioritized -> ACQUISITION_RISK_ALERT!
+    dgt_hit = client.get(
+        "/api/v1/gis/planning/fast-lookup?lat=21.0250&lng=105.8450&province_code=VN-HN",
+        headers=admin_headers,
+    )
+    assert dgt_hit.status_code == 200
+    dgt_data = dgt_hit.json()["data"]
+    assert dgt_data["alert_level"] == "ACQUISITION_RISK_ALERT"
+    assert dgt_data["primary_zone"]["land_use"]["land_code"] == "DGT"
+    assert dgt_data["primary_zone"]["land_use"]["is_public_acquisition"] is True
+    assert len(dgt_data["all_matched_zones"]) == 2
+
+    # 5. Fast batch lookup covering all 3 alert tiers in 1 round-trip
+    batch = client.post(
+        "/api/v1/gis/planning/fast-batch",
+        headers=admin_headers,
+        json={
+            "province_code": "VN-HN",
+            "points": [
+                {"lat": 21.0220, "lng": 105.8420},  # OFFICIAL_VERIFIED
+                {"lat": 21.0250, "lng": 105.8450},  # ACQUISITION_RISK_ALERT
+                {"lat": 21.0500, "lng": 105.8000},  # UNPUBLISHED_ALERT
+            ],
+        },
+    )
+    assert batch.status_code == 200
+    assert batch.json()["data"]["summary"] == {
+        "total_points": 3,
+        "official_verified": 1,
+        "acquisition_risk_alert": 1,
+        "unpublished_alert": 1,
+    }
+
+    # 6. Region summary & Thông tư 08/2024 Decoder + Legend
+    region = client.get("/api/v1/gis/planning/region-summary?province_code=VN-HN", headers=admin_headers)
+    assert region.status_code == 200
+    assert region.json()["data"]["total_zoning_polygons"] == 2
+    assert region.json()["data"]["acquisition_risk_polygons"] == 1
+
+    decoded_cqp = client.get("/api/v1/gis/planning/decode/CQP", headers=admin_headers)
+    assert decoded_cqp.status_code == 200
+    assert decoded_cqp.json()["data"]["is_public_acquisition"] is True
+    assert "Quốc phòng" in decoded_cqp.json()["data"]["short_meaning"]
+
+    legend = client.get("/api/v1/gis/planning/legend", headers=admin_headers)
+    assert legend.status_code == 200
+    assert len(legend.json()["data"]) == 21
+
+
 if __name__ == "__main__":
     test_health_and_34_provinces()
     test_registration_pending_approval_and_rbac_feature_flags()
     test_zero_hallucination_unsynced_province_and_legal_prescreen()
-    print("\n=== ALL BACKEND RBAC, ZERO-HALLUCINATION & GIS API TESTS PASSED ===")
+    test_fast_planning_ram_lookup_3_tier_alerts_and_tt08_decoder()
+    print("\n=== ALL BACKEND RBAC, ZERO-HALLUCINATION & FAST PLANNING API TESTS PASSED ===")
