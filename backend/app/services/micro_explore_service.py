@@ -34,8 +34,9 @@ from ..core.cache import spatial_cache
 from ..db.repository import repo
 
 OVERPASS_ENDPOINTS = (
-    "https://overpass-api.de/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass-api.de/api/interpreter",
 )
 NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
 
@@ -77,8 +78,11 @@ def _polyline_length_m(coords_lnglat: list[tuple[float, float]]) -> float:
 
 
 async def _query_overpass(ql_query: str) -> dict[str, Any] | None:
-    headers = {"User-Agent": "DiaChinhVN-Pro/1.0 (Vietnam Enterprise GIS)"}
-    async with httpx.AsyncClient(timeout=18.0) as client:
+    headers = {
+        "User-Agent": "DiaChinhVN-Pro/1.0 (https://github.com/sanzama12/diachinhvn)",
+        "Accept": "application/json",
+    }
+    async with httpx.AsyncClient(timeout=12.0) as client:
         for url in OVERPASS_ENDPOINTS:
             try:
                 resp = await client.post(url, data={"data": ql_query}, headers=headers)
@@ -165,13 +169,17 @@ async def explore_micro_area(
     if raw is None:
         return {
             "province_code": province.province_code,
+            "province_name": province.name_vi,
+            "central_meridian_deg": province.central_meridian_deg,
             "center": {"lat": lat, "lng": lng},
             "radius_m": radius,
+            "lod_tier": zoom_tier_spec(zoom).tier,
             "streets": [],
             "footprints": [],
+            "counts": {"streets": 0, "footprints": 0},
             "overpass_available": False,
             "cache": "MISS",
-            "message": "Máy chủ OpenStreetMap Overpass tạm thời bận. Vui lòng thử bấm 'Quét lại khu vực' sau vài giây.",
+            "message": "Máy chủ OpenStreetMap Overpass tạm thời bận. Vui lòng thử bấm 'Quét Đường & Lô vùng này' sau vài giây.",
         }
 
     # 1. Group road ways by street name
