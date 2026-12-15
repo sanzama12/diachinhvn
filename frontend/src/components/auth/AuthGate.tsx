@@ -105,143 +105,123 @@ export function AuthGate() {
   }
 
   return (
-    <div className="min-h-dvh w-full bg-white flex flex-col lg:flex-row">
-      {/* Left 45% Desktop Panel — Subtle Light Cabin Blue Topographic Cadastral Contours */}
-      <aside className="relative hidden lg:flex lg:w-[45%] flex-col justify-between p-10 xl:p-14 bg-gradient-to-br from-[#F4F9FD] via-[#EBF5FB] to-[#E2F0FA] border-r border-[#D4E6F1] overflow-hidden select-none">
-        {/* Topographic Contour Lines & VN-2000 Grid SVG */}
+    <div className="min-h-dvh w-full bg-[#F5FAFF] flex flex-col lg:flex-row">
+      {/* Left 45% Desktop Panel — Soft Light Cabin Sky Blue + Cableway & Cadastral Wave Motif */}
+      <aside className="relative hidden lg:flex lg:w-[45%] flex-col justify-between p-10 xl:p-14 bg-gradient-to-b from-[#BFE4FA] via-[#D8F0FD] to-[#EEF8FF] border-r-[1.5px] border-[#0D2542] overflow-hidden select-none">
+        {/* Soft Cabin Sky Wave & Minimalist Cableway + Cadastral Contours SVG */}
         <svg
-          className="absolute inset-0 w-full h-full pointer-events-none opacity-65"
+          className="absolute inset-0 w-full h-full pointer-events-none"
           viewBox="0 0 640 900"
           fill="none"
           aria-hidden="true"
         >
-          <defs>
-            <pattern id="vn2000-grid" width="64" height="64" patternUnits="userSpaceOnUse">
-              <path d="M 64 0 L 0 0 0 64" stroke="#B7D7EC" strokeWidth="0.6" strokeOpacity="0.45" />
-            </pattern>
-          </defs>
-          <rect width="640" height="900" fill="url(#vn2000-grid)" />
-          <path
-            d="M-40 240 C 120 180, 260 310, 420 220 C 520 160, 600 210, 690 170"
-            stroke="#5BA4CF"
-            strokeWidth="1.2"
-            strokeOpacity="0.28"
-          />
-          <path
-            d="M-40 295 C 140 230, 280 355, 440 275 C 540 225, 610 265, 690 225"
-            stroke="#5BA4CF"
-            strokeWidth="1"
-            strokeOpacity="0.22"
-          />
-          <path
-            d="M-40 355 C 160 285, 310 410, 470 335 C 565 290, 620 325, 690 290"
-            stroke="#3D8BBE"
-            strokeWidth="1"
-            strokeOpacity="0.16"
-          />
-          <path
-            d="M-60 640 C 110 560, 240 710, 410 620 C 520 560, 595 615, 680 570"
-            stroke="#5BA4CF"
-            strokeWidth="1.2"
-            strokeOpacity="0.24"
-          />
-          <path
-            d="M-60 700 C 130 625, 260 770, 435 680 C 540 625, 610 675, 680 635"
-            stroke="#5BA4CF"
-            strokeWidth="0.9"
-            strokeOpacity="0.18"
-          />
-          {/* Cadastral benchmark crosshairs */}
-          <g stroke="#1B4965" strokeOpacity="0.22" strokeWidth="1">
-            <line x1="128" y1="184" x2="128" y2="200" />
-            <line x1="120" y1="192" x2="136" y2="192" />
-            <circle cx="128" cy="192" r="4" />
-            <line x1="448" y1="568" x2="448" y2="584" />
-            <line x1="440" y1="576" x2="456" y2="576" />
-            <circle cx="448" cy="576" r="4" />
+          {/* Soft white sky cloud hill sweeping diagonally like the Cabin UI reference */}
+          <path d="M-20 560 C 180 420, 420 260, 680 120 L 680 920 L -20 920 Z" fill="#FFFFFF" fillOpacity="0.62" />
+          <path d="M-20 710 C 210 560, 440 470, 680 430 L 680 920 L -20 920 Z" fill="#B5DDF7" fillOpacity="0.35" />
+          {/* Delicate Cabin Cable Line & Mini Gondola */}
+          <line x1="20" y1="150" x2="620" y2="330" stroke="#0D2542" strokeWidth="2" strokeOpacity="0.45" />
+          <line x1="485" y1="290" x2="485" y2="318" stroke="#0D2542" strokeWidth="1.8" strokeOpacity="0.55" />
+          <rect x="468" y="318" width="34" height="22" rx="7" fill="#FFF6BC" stroke="#0D2542" strokeWidth="1.8" />
+          <rect x="474" y="323" width="22" height="10" rx="3" fill="#89C9F5" stroke="#0D2542" strokeWidth="1.2" />
+          {/* Subtle survey benchmark crosshairs */}
+          <g stroke="#0D2542" strokeOpacity="0.22" strokeWidth="1.2">
+            <circle cx="110" cy="670" r="6" />
+            <line x1="110" y1="658" x2="110" y2="682" />
+            <line x1="98" y1="670" x2="122" y2="670" />
           </g>
         </svg>
 
         <div className="relative z-10">
           <div className="inline-flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-[#1B4965] text-white flex items-center justify-center shadow-sm">
-              <Compass className="w-6 h-6 text-[#9DD1EE]" />
+            <div className="w-11 h-11 rounded-2xl bg-[#6CB7EC] border-[1.5px] border-[#0D2542] shadow-[0_3px_0_#0D2542] text-white flex items-center justify-center">
+              <Compass className="w-6 h-6 text-white" />
             </div>
             <div>
-              <div className="text-xl font-bold tracking-tight text-[#1B4965]">DiaChinhVN Pro</div>
-              <div className="text-xs font-medium text-[#3D8BBE]">Nền tảng Địa chính &amp; Quy hoạch Quốc gia</div>
+              <div className="text-xl font-extrabold tracking-tight text-[#0D2542]">DIACHINHVN PRO</div>
+              <div className="text-xs font-semibold text-[#234F78]">Nền tảng Địa chính &amp; Quy hoạch 34 Tỉnh/TP</div>
             </div>
           </div>
 
           <div className="mt-14 max-w-md">
-            <h1 className="text-2xl xl:text-[28px] font-bold tracking-tight text-[#1B4965] leading-snug">
-              Tra cứu tọa độ địa chính &amp; quy hoạch công khai 34 Tỉnh/Thành Việt Nam
+            <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#FFF6BC] border-[1.5px] border-[#0D2542] text-[11px] font-extrabold text-[#0D2542] shadow-[0_2px_0_#0D2542]">
+              GIAO DIỆN CABIN XANH NHẠT
+            </span>
+            <h1 className="mt-4 text-2xl xl:text-[30px] font-extrabold tracking-tight text-[#0D2542] leading-snug">
+              Tra cứu tọa độ địa chính &amp; quy hoạch công khai 34 Tỉnh/Thành
             </h1>
-            <p className="mt-3.5 text-sm text-[#475569] leading-relaxed">
-              Không gian làm việc GIS tốc độ cao dành cho chuyên viên địa chính, thẩm định giá và nhà đầu tư. Mọi dữ liệu pháp lý đều gắn nguồn công khai gốc.
+            <p className="mt-3 text-sm text-[#355370] leading-relaxed">
+              Chọn Tỉnh → Huyện → Xã → Đường/Hẻm trên nền vệ tinh Google Maps, định vị góc ranh VN-2000 chuẩn Helmert và kiểm chứng pháp lý minh bạch.
             </p>
           </div>
 
-          <div className="mt-10 space-y-3.5 max-w-md">
-            <div className="flex items-start gap-3 rounded-xl bg-white/80 backdrop-blur-sm border border-[#D4E6F1] p-3.5">
-              <MapPin className="w-4 h-4 text-[#5BA4CF] shrink-0 mt-0.5" />
-              <div className="text-xs text-[#475569] leading-relaxed">
-                <strong className="text-[#1B4965] block">Chuẩn VN-2000 Helmert 7 tham số (QĐ 05/2007)</strong>
-                Tự động áp dụng kinh tuyến trục 34 tỉnh/thành sau Nghị quyết 202/2025/QH15, sai số chuyển đổi &lt; 0.01m.
+          <div className="mt-9 space-y-3 max-w-md">
+            <div className="flex items-start gap-3 rounded-2xl bg-white/92 border-[1.5px] border-[#0D2542] shadow-[0_2px_0_rgba(13,37,66,0.14)] p-3.5">
+              <MapPin className="w-4 h-4 text-[#52A4E0] shrink-0 mt-0.5" />
+              <div className="text-xs text-[#355370] leading-relaxed">
+                <strong className="text-[#0D2542] block">Chuẩn VN-2000 Helmert 7 tham số (QĐ 05/2007)</strong>
+                Tự động kinh tuyến trục 34 tỉnh sau Nghị quyết 202/2025/QH15, sai số kiểm chứng &lt; 0.01m.
               </div>
             </div>
-            <div className="flex items-start gap-3 rounded-xl bg-white/80 backdrop-blur-sm border border-[#D4E6F1] p-3.5">
-              <Layers className="w-4 h-4 text-[#5BA4CF] shrink-0 mt-0.5" />
-              <div className="text-xs text-[#475569] leading-relaxed">
-                <strong className="text-[#1B4965] block">Mã loại đất &amp; màu quy hoạch Thông tư 08/2024</strong>
-                Chồng lấn ranh thửa trực tiếp trên vệ tinh Google Maps kèm báo cáo diện tích (m²) từng loại đất.
+            <div className="flex items-start gap-3 rounded-2xl bg-white/92 border-[1.5px] border-[#0D2542] shadow-[0_2px_0_rgba(13,37,66,0.14)] p-3.5">
+              <Layers className="w-4 h-4 text-[#52A4E0] shrink-0 mt-0.5" />
+              <div className="text-xs text-[#355370] leading-relaxed">
+                <strong className="text-[#0D2542] block">Ký hiệu quy hoạch Thông tư 08/2024 &amp; Quét từng tuyến đường</strong>
+                Xem thực tế từng con đường, kiệt/hẻm, lô đất nhỏ và chồng lấn quy hoạch trên ảnh vệ tinh.
               </div>
             </div>
-            <div className="flex items-start gap-3 rounded-xl bg-white/80 backdrop-blur-sm border border-[#D4E6F1] p-3.5">
+            <div className="flex items-start gap-3 rounded-2xl bg-white/92 border-[1.5px] border-[#0D2542] shadow-[0_2px_0_rgba(13,37,66,0.14)] p-3.5">
               <ShieldCheck className="w-4 h-4 text-[#10B981] shrink-0 mt-0.5" />
-              <div className="text-xs text-[#475569] leading-relaxed">
-                <strong className="text-[#1B4965] block">Nguyên tắc Zero-Hallucination &amp; Phân quyền tập trung</strong>
-                Không bịa giá đất hay quy hoạch khi thiếu nguồn gốc; kiểm soát truy cập theo 5 nhóm quyền Admin.
+              <div className="text-xs text-[#355370] leading-relaxed">
+                <strong className="text-[#0D2542] block">Zero-Hallucination &amp; Phân quyền 5 Feature Flags Admin</strong>
+                Tuyệt đối không bịa giá đất hay quy hoạch khi địa bàn chưa có nguồn pháp lý công khai.
               </div>
             </div>
           </div>
         </div>
 
-        <div className="relative z-10 flex items-center justify-between text-[11px] text-[#475569] pt-6 border-t border-[#D4E6F1]/80 tabular-data">
-          <span>VN-2000 / EPSG:4326 · H3 &amp; Quadkey L5–L22</span>
+        <div className="relative z-10 flex items-center justify-between text-[11px] font-semibold text-[#2B4E70] pt-6 border-t border-[#0D2542]/15 tabular-data">
+          <span>VN-2000 / EPSG:4326 · Polylabel · H3 &amp; Quadkey</span>
           <span>Luật Đất đai 31/2024/QH15</span>
         </div>
       </aside>
 
-      {/* Right 55% Desktop / 100% Mobile Auth Form */}
-      <main className="flex-1 flex flex-col justify-center px-5 py-8 sm:px-10 lg:px-14 xl:px-20 bg-white">
-        <div className="w-full max-w-[420px] mx-auto">
+      {/* Right 55% Desktop / 100% Mobile Auth Form in Signature Framed Cabin Card */}
+      <main className="flex-1 flex flex-col justify-center px-5 py-8 sm:px-10 lg:px-14 xl:px-20 bg-[#F5FAFF]">
+        <div className="w-full max-w-[440px] mx-auto cabin-card overflow-hidden">
+          <div className="px-5 py-3 bg-[#FFFBE0] border-b-[1.5px] border-[#0D2542] flex items-center justify-between">
+            <span className="text-[11px] font-extrabold tracking-wider text-[#0D2542]">CỔNG ĐĂNG NHẬP DIACHINHVN PRO</span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-4 h-1.5 rounded-full bg-[#0D2542]" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[#6CB7EC]" />
+            </span>
+          </div>
+          <div className="p-6 sm:p-7 bg-white">
           {/* Mobile Compact Header */}
-          <div className="flex lg:hidden items-center gap-3 mb-7">
-            <div className="w-10 h-10 rounded-xl bg-[#1B4965] text-white flex items-center justify-center">
-              <Compass className="w-5 h-5 text-[#9DD1EE]" />
+          <div className="flex lg:hidden items-center gap-3 mb-6">
+            <div className="w-10 h-10 rounded-xl bg-[#6CB7EC] border-[1.5px] border-[#0D2542] text-white flex items-center justify-center">
+              <Compass className="w-5 h-5 text-white" />
             </div>
             <div>
-              <div className="text-lg font-bold tracking-tight text-[#1B4965]">DiaChinhVN Pro</div>
-              <div className="text-xs text-[#475569]">Địa chính &amp; Quy hoạch 34 Tỉnh/TP</div>
+              <div className="text-lg font-extrabold tracking-tight text-[#0D2542]">DIACHINHVN PRO</div>
+              <div className="text-xs text-[#415D78]">Giao diện Cabin Xanh Nhạt · 34 Tỉnh/TP</div>
             </div>
           </div>
 
           {/* Mode Tabs */}
-          <div className="grid grid-cols-2 p-1 rounded-xl bg-[#F4F9FD] border border-[#D4E6F1]">
+          <div className="grid grid-cols-2 p-1 rounded-full bg-[#EFF8FF] border-[1.5px] border-[#0D2542]">
             <button
               type="button"
               onClick={() => {
                 setMode("login");
                 setErrorMsg(null);
               }}
-              className={`min-h-[44px] rounded-lg text-sm font-semibold transition-all cursor-pointer ${
+              className={`min-h-[40px] rounded-full text-xs font-extrabold transition-all cursor-pointer ${
                 mode === "login"
-                  ? "bg-white text-[#1B4965] shadow-xs border border-[#D4E6F1]"
-                  : "text-[#475569] hover:text-[#1B4965]"
+                  ? "bg-[#0D2542] text-[#FFF6BC]"
+                  : "text-[#0D2542] hover:bg-white/70"
               }`}
             >
-              Đăng nhập
+              ĐĂNG NHẬP
             </button>
             <button
               type="button"
@@ -249,13 +229,13 @@ export function AuthGate() {
                 setMode("register");
                 setErrorMsg(null);
               }}
-              className={`min-h-[44px] rounded-lg text-sm font-semibold transition-all cursor-pointer ${
+              className={`min-h-[40px] rounded-full text-xs font-extrabold transition-all cursor-pointer ${
                 mode === "register"
-                  ? "bg-white text-[#1B4965] shadow-xs border border-[#D4E6F1]"
-                  : "text-[#475569] hover:text-[#1B4965]"
+                  ? "bg-[#0D2542] text-[#FFF6BC]"
+                  : "text-[#0D2542] hover:bg-white/70"
               }`}
             >
-              Đăng ký tài khoản
+              ĐĂNG KÝ MỚI
             </button>
           </div>
 
@@ -326,16 +306,16 @@ export function AuthGate() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full min-h-[46px] rounded-xl bg-[#5BA4CF] hover:bg-[#3D8BBE] disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer"
+                className="cabin-btn-sky w-full min-h-[46px] disabled:opacity-60 font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer"
               >
                 {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                <span>Vào không gian DiaChinhVN Pro</span>
+                <span>VÀO KHÔNG GIAN DIACHINHVN PRO</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
 
               {/* Discreet RBAC quick-test account presets */}
-              <div className="pt-4 mt-5 border-t border-[#D4E6F1]">
-                <div className="text-[11px] font-semibold text-[#475569] mb-2">
+              <div className="pt-4 mt-5 border-t border-[#D5EEFD]">
+                <div className="text-[11px] font-bold text-[#415D78] mb-2">
                   Chuyển nhanh vai trò kiểm thử RBAC &amp; Feature Flags:
                 </div>
                 <div className="grid grid-cols-1 gap-2">
@@ -348,13 +328,13 @@ export function AuthGate() {
                         setPassword(acc.pass);
                         setErrorMsg(null);
                       }}
-                      className="flex items-center justify-between px-3 py-2 rounded-xl border border-[#D4E6F1] bg-[#F8FBFE] hover:bg-[#EBF5FB] text-left transition-colors min-h-[44px] cursor-pointer"
+                      className="flex items-center justify-between px-3 py-2 rounded-xl border border-[#B8DCF4] bg-[#F5FAFF] hover:bg-[#E7F5FE] text-left transition-colors min-h-[44px] cursor-pointer"
                     >
                       <div>
-                        <div className="text-xs font-semibold text-[#1B4965]">{acc.label}</div>
-                        <div className="text-[11px] text-[#475569] font-mono">{acc.identifier}</div>
+                        <div className="text-xs font-bold text-[#0D2542]">{acc.label}</div>
+                        <div className="text-[11px] text-[#415D78] font-mono">{acc.identifier}</div>
                       </div>
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-white border border-[#D4E6F1] text-[#3D8BBE]">
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-[#FFF6BC] border border-[#0D2542] text-[#0D2542]">
                         {acc.badge}
                       </span>
                     </button>
@@ -420,13 +400,14 @@ export function AuthGate() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full min-h-[46px] rounded-xl bg-[#5BA4CF] hover:bg-[#3D8BBE] disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="cabin-btn-sky w-full min-h-[46px] disabled:opacity-60 font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer"
               >
                 {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                <span>Gửi yêu cầu đăng ký</span>
+                <span>GỬI YÊU CẦU ĐĂNG KÝ</span>
               </button>
             </form>
           )}
+          </div>
         </div>
       </main>
     </div>

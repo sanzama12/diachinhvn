@@ -61,7 +61,6 @@ export function TopCommandBar() {
 
   const visibleTabs = NAV_TABS.filter((t) => !t.adminOnly || user?.role === "ADMIN");
 
-  // Live GSO v1 (Quận/Huyện) & v2 (Xã/Phường mới)
   const { data: divisions } = useQuery({
     queryKey: ["province-divisions", selectedProvince.province_code],
     queryFn: () => diachinhApi.getProvinceDivisions(selectedProvince.province_code),
@@ -107,7 +106,6 @@ export function TopCommandBar() {
     const raw = streetInput.trim();
     if (!raw) return;
 
-    // Direct lat, lng coordinate jump
     const coordMatch = raw.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
     if (coordMatch) {
       const a = parseFloat(coordMatch[1]);
@@ -147,33 +145,33 @@ export function TopCommandBar() {
   const busy = locating || isScanningMicro;
 
   return (
-    <header className="shrink-0 z-40 bg-gradient-to-r from-[#0C4A6E] via-[#135D82] to-[#1D74A0] text-white border-b border-[#38BDF8]/25 shadow-sm">
-      {/* Main Row (56px) */}
-      <div className="h-[56px] px-3 lg:px-4 flex items-center justify-between gap-2.5">
+    <header className="shrink-0 z-40 bg-gradient-to-r from-[#CEEBFB] via-[#DCF2FD] to-[#EBF7FE] text-[#0D2542] border-b-[1.5px] border-[#0D2542]">
+      {/* Main Row (58px) — Airy Light Cabin Sky Blue with Crisp Navy Ink */}
+      <div className="h-[58px] px-3 lg:px-4 flex items-center justify-between gap-2.5">
         {/* Brand */}
         <button
           type="button"
           onClick={() => setActiveTab("map")}
           className="flex items-center gap-2.5 shrink-0 cursor-pointer group"
         >
-          <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center group-hover:bg-white/25 transition-colors">
-            <Compass className="w-5 h-5 text-[#7DD3FC]" />
+          <div className="w-9 h-9 rounded-xl bg-[#6CB7EC] border-[1.5px] border-[#0D2542] shadow-[0_2px_0_#0D2542] flex items-center justify-center group-hover:bg-[#55A6E0] transition-colors">
+            <Compass className="w-5 h-5 text-white" />
           </div>
           <div className="text-left hidden sm:block">
-            <div className="text-sm font-bold tracking-tight leading-none text-white">DiaChinhVN Pro</div>
-            <div className="text-[10px] text-[#BAE6FD] mt-0.5 font-medium">34 Tỉnh/TP · VN-2000 GIS</div>
+            <div className="text-sm font-extrabold tracking-tight leading-none text-[#0D2542]">DIACHINHVN</div>
+            <div className="text-[10px] text-[#28527A] mt-0.5 font-semibold">ĐỊA CHÍNH 34 TỈNH · CABIN</div>
           </div>
         </button>
 
-        {/* Desktop Inline Cascading Selector: Tỉnh -> Huyện -> Xã -> Đường (Clean 1-Line!) */}
+        {/* Desktop Inline Cascading Cabin Search Bar: Tỉnh -> Huyện -> Xã -> Đường */}
         {activeTab === "map" && (
-          <div className="hidden xl:flex items-center gap-1.5 flex-1 max-w-[760px] bg-white/12 backdrop-blur-md border border-white/20 rounded-xl p-1">
+          <div className="hidden xl:flex items-center gap-1.5 flex-1 max-w-[760px] bg-[#FFFBE0] border-[1.5px] border-[#0D2542] shadow-[0_2px_0_#0D2542] rounded-full px-2 py-1">
             {/* 1. Province */}
             <select
               aria-label="Chọn Tỉnh/Thành phố"
               value={selectedProvince.province_code}
               onChange={(e) => selectProvince(e.target.value)}
-              className="h-[36px] px-2.5 rounded-lg bg-white text-[#0C4A6E] text-xs font-bold border-0 outline-none cursor-pointer max-w-[170px]"
+              className="h-[34px] px-3 rounded-full bg-white text-[#0D2542] text-xs font-bold border border-[#B8DCF4] outline-none cursor-pointer max-w-[162px]"
             >
               {PROVINCES_34.map((p) => (
                 <option key={p.province_code} value={p.province_code}>
@@ -182,7 +180,7 @@ export function TopCommandBar() {
               ))}
             </select>
 
-            <ChevronRight className="w-3.5 h-3.5 text-[#BAE6FD] shrink-0" />
+            <ChevronRight className="w-3.5 h-3.5 text-[#0D2542]/60 shrink-0" />
 
             {/* 2. District */}
             <select
@@ -202,11 +200,9 @@ export function TopCommandBar() {
                 });
                 locateAndScan(`${found.name}, ${found.legacy_province_name}`, found.name, true);
               }}
-              className="h-[36px] px-2.5 rounded-lg bg-white/95 text-[#0F172A] text-xs font-medium border-0 outline-none cursor-pointer max-w-[165px]"
+              className="h-[34px] px-2.5 rounded-full bg-white text-[#0D2542] text-xs font-semibold border border-[#B8DCF4] outline-none cursor-pointer max-w-[160px]"
             >
-              <option value="">
-                Quận / Huyện ({divisions?.counts.legacy_districts_total ?? "..."})
-              </option>
+              <option value="">Huyện ({divisions?.counts.legacy_districts_total ?? "..."})</option>
               {(divisions?.legacy_districts || []).map((d) => (
                 <option key={d.code} value={d.code}>
                   {d.name} {selectedProvince.is_merged ? `(${d.legacy_province_name})` : ""}
@@ -214,7 +210,7 @@ export function TopCommandBar() {
               ))}
             </select>
 
-            <ChevronRight className="w-3.5 h-3.5 text-[#BAE6FD] shrink-0" />
+            <ChevronRight className="w-3.5 h-3.5 text-[#0D2542]/60 shrink-0" />
 
             {/* 3. Ward */}
             <select
@@ -233,12 +229,12 @@ export function TopCommandBar() {
                   : wName;
                 locateAndScan(q, `${wName}${selectedDistrict ? ` · ${selectedDistrict.name}` : ""}`, true);
               }}
-              className="h-[36px] px-2.5 rounded-lg bg-white/95 text-[#0F172A] text-xs font-medium border-0 outline-none cursor-pointer max-w-[165px]"
+              className="h-[34px] px-2.5 rounded-full bg-white text-[#0D2542] text-xs font-semibold border border-[#B8DCF4] outline-none cursor-pointer max-w-[160px]"
             >
               <option value="">
                 {selectedDistrict
-                  ? `Xã / Phường (${districtWards?.total ?? "..."})`
-                  : `Xã mới 2025 (${divisions?.counts.new_wards_total ?? "..."})`}
+                  ? `Xã (${districtWards?.total ?? "..."})`
+                  : `Xã 2025 (${divisions?.counts.new_wards_total ?? "..."})`}
               </option>
               {(selectedDistrict ? districtWards?.wards || [] : divisions?.new_wards || []).map((w) => (
                 <option key={w.code} value={w.name}>
@@ -247,31 +243,34 @@ export function TopCommandBar() {
               ))}
             </select>
 
-            {/* 4. Street / Coordinate Search */}
-            <form onSubmit={handleQuickSearch} className="flex-1 flex items-center bg-white rounded-lg pl-2.5 pr-1 h-[36px]">
-              <Search className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+            {/* 4. Street Search */}
+            <form
+              onSubmit={handleQuickSearch}
+              className="flex-1 flex items-center bg-white rounded-full border border-[#B8DCF4] pl-3 pr-1 h-[34px]"
+            >
+              <Search className="w-3.5 h-3.5 text-[#52A4E0] shrink-0" />
               <input
                 type="text"
                 value={streetInput}
                 onChange={(e) => setStreetInput(e.target.value)}
-                placeholder="Gõ tên đường, hẻm hoặc tọa độ..."
-                className="w-full px-2 text-xs text-[#0F172A] placeholder:text-[#64748B] bg-transparent outline-none"
+                placeholder="Nhập tên đường, hẻm, tọa độ..."
+                className="w-full px-2 text-xs text-[#0D2542] placeholder:text-[#64748B] bg-transparent outline-none"
               />
               <button
                 type="submit"
                 disabled={busy}
-                className="h-[28px] px-2.5 rounded-md bg-[#0EA5E9] hover:bg-[#0284C7] text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                className="h-[26px] px-3 rounded-full bg-[#6CB7EC] hover:bg-[#52A4E0] border border-[#0D2542] text-white text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
               >
                 {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Radar className="w-3 h-3" />}
-                Tìm
+                TÌM NGAY
               </button>
             </form>
           </div>
         )}
 
-        {/* Right: Clean Text Workspace Navigation Pills + Logout */}
-        <div className="flex items-center gap-1.5">
-          <nav className="hidden md:flex items-center gap-1 bg-white/10 p-1 rounded-xl border border-white/15">
+        {/* Right: Crisp Pill Navigation + Signature Soft Cream User Pill */}
+        <div className="flex items-center gap-2">
+          <nav className="hidden md:flex items-center gap-1">
             {visibleTabs.map((t) => {
               const Icon = t.icon;
               const active = activeTab === t.id;
@@ -280,10 +279,10 @@ export function TopCommandBar() {
                   key={t.id}
                   type="button"
                   onClick={() => setActiveTab(t.id)}
-                  className={`h-[34px] px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                  className={`h-[34px] px-3 rounded-full text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                     active
-                      ? "bg-white text-[#0C4A6E] shadow-xs"
-                      : "text-[#E0F2FE] hover:bg-white/15 hover:text-white"
+                      ? "bg-[#0D2542] text-[#FFF6BC] border-[1.5px] border-[#0D2542] shadow-[0_2px_0_rgba(13,37,66,0.25)]"
+                      : "text-[#0D2542] hover:bg-white/75 border-[1.5px] border-transparent"
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
@@ -297,22 +296,24 @@ export function TopCommandBar() {
             type="button"
             onClick={logout}
             title={`Đăng xuất (${user?.full_name})`}
-            className="h-[38px] px-2.5 rounded-xl bg-white/12 hover:bg-white/22 border border-white/20 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+            className="cabin-pill-cream h-[34px] px-3 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <span className="hidden lg:inline max-w-[100px] truncate">{user?.full_name.split(" ").slice(-2).join(" ")}</span>
-            <LogOut className="w-3.5 h-3.5 text-[#BAE6FD]" />
+            <span className="hidden lg:inline max-w-[96px] truncate">
+              {user?.full_name.split(" ").slice(-2).join(" ")}
+            </span>
+            <LogOut className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      {/* Tablet / Mobile Secondary Row for Map Location Bar (Clean, Zero Map Clutter!) */}
+      {/* Tablet / Mobile Secondary Row for Map Location Bar */}
       {activeTab === "map" && (
         <div className="xl:hidden px-3 pb-2.5 flex flex-wrap items-center gap-1.5">
           <select
             aria-label="Chọn Tỉnh"
             value={selectedProvince.province_code}
             onChange={(e) => selectProvince(e.target.value)}
-            className="h-[38px] px-2.5 rounded-xl bg-white text-[#0C4A6E] text-xs font-bold flex-1 min-w-[115px]"
+            className="h-[36px] px-2.5 rounded-full bg-white border-[1.5px] border-[#0D2542] text-[#0D2542] text-xs font-bold flex-1 min-w-[110px]"
           >
             {PROVINCES_34.map((p) => (
               <option key={p.province_code} value={p.province_code}>
@@ -338,7 +339,7 @@ export function TopCommandBar() {
               });
               locateAndScan(`${found.name}, ${found.legacy_province_name}`, found.name, true);
             }}
-            className="h-[38px] px-2.5 rounded-xl bg-white/95 text-[#0F172A] text-xs font-medium flex-1 min-w-[120px]"
+            className="h-[36px] px-2.5 rounded-full bg-white border-[1.5px] border-[#0D2542] text-[#0D2542] text-xs font-semibold flex-1 min-w-[115px]"
           >
             <option value="">Huyện ({divisions?.counts.legacy_districts_total ?? "..."})</option>
             {(divisions?.legacy_districts || []).map((d) => (
@@ -363,7 +364,7 @@ export function TopCommandBar() {
                 : wName;
               locateAndScan(q, wName, true);
             }}
-            className="h-[38px] px-2.5 rounded-xl bg-white/95 text-[#0F172A] text-xs font-medium flex-1 min-w-[120px]"
+            className="h-[36px] px-2.5 rounded-full bg-white border-[1.5px] border-[#0D2542] text-[#0D2542] text-xs font-semibold flex-1 min-w-[115px]"
           >
             <option value="">Xã/Phường</option>
             {(selectedDistrict ? districtWards?.wards || [] : divisions?.new_wards || []).map((w) => (
@@ -373,19 +374,22 @@ export function TopCommandBar() {
             ))}
           </select>
 
-          <form onSubmit={handleQuickSearch} className="w-full sm:w-auto sm:flex-1 flex items-center bg-white rounded-xl pl-2.5 pr-1 h-[38px]">
-            <Search className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+          <form
+            onSubmit={handleQuickSearch}
+            className="w-full sm:w-auto sm:flex-1 flex items-center bg-white border-[1.5px] border-[#0D2542] rounded-full pl-3 pr-1 h-[36px]"
+          >
+            <Search className="w-3.5 h-3.5 text-[#52A4E0] shrink-0" />
             <input
               type="text"
               value={streetInput}
               onChange={(e) => setStreetInput(e.target.value)}
               placeholder="Gõ tên đường, hẻm trong khu vực..."
-              className="w-full px-2 text-xs text-[#0F172A] bg-transparent outline-none"
+              className="w-full px-2 text-xs text-[#0D2542] bg-transparent outline-none"
             />
             <button
               type="submit"
               disabled={busy}
-              className="h-[30px] px-3 rounded-lg bg-[#0EA5E9] text-white text-xs font-semibold shrink-0 cursor-pointer"
+              className="h-[28px] px-3 rounded-full bg-[#6CB7EC] border border-[#0D2542] text-white text-xs font-bold shrink-0 cursor-pointer"
             >
               {busy ? "..." : "Tìm"}
             </button>

@@ -111,17 +111,17 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
   }
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Clean 3-Tab Switcher — Zero Nested Scroll Walls! */}
-      <div className="shrink-0 px-3 py-2.5 bg-[#F0F9FF] border-b border-[#BAE6FD]">
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white border border-[#BAE6FD]">
+    <div className="flex flex-col h-full bg-[#F7FBFF]">
+      {/* Soft Light Cabin 3-Tab Switcher with Signature Cream Header Bar */}
+      <div className="shrink-0 px-3 py-2.5 bg-[#E7F5FE] border-b-[1.5px] border-[#0D2542]">
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-white border-[1.5px] border-[#0D2542]">
           <button
             type="button"
             onClick={() => setInspectorTab("explore")}
-            className={`h-[34px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+            className={`h-[32px] rounded-full text-xs font-bold transition-colors cursor-pointer ${
               inspectorTab === "explore"
-                ? "bg-[#0EA5E9] text-white shadow-2xs"
-                : "text-[#0C4A6E] hover:bg-[#F0F9FF]"
+                ? "bg-[#0D2542] text-[#FFF6BC]"
+                : "text-[#0D2542] hover:bg-[#EFF8FF]"
             }`}
           >
             Đường &amp; Lô
@@ -129,10 +129,10 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
           <button
             type="button"
             onClick={() => setInspectorTab("detail")}
-            className={`h-[34px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+            className={`h-[32px] rounded-full text-xs font-bold transition-colors cursor-pointer ${
               inspectorTab === "detail"
-                ? "bg-[#0EA5E9] text-white shadow-2xs"
-                : "text-[#0C4A6E] hover:bg-[#F0F9FF]"
+                ? "bg-[#0D2542] text-[#FFF6BC]"
+                : "text-[#0D2542] hover:bg-[#EFF8FF]"
             }`}
           >
             Chi tiết
@@ -140,10 +140,10 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
           <button
             type="button"
             onClick={() => setInspectorTab("planning")}
-            className={`h-[34px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+            className={`h-[32px] rounded-full text-xs font-bold transition-colors cursor-pointer ${
               inspectorTab === "planning"
-                ? "bg-[#0EA5E9] text-white shadow-2xs"
-                : "text-[#0C4A6E] hover:bg-[#F0F9FF]"
+                ? "bg-[#0D2542] text-[#FFF6BC]"
+                : "text-[#0D2542] hover:bg-[#EFF8FF]"
             }`}
           >
             Quy hoạch
@@ -158,27 +158,31 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
            ============================================================ */}
         {inspectorTab === "explore" && (
           <>
-            {/* Quick Action Scan Banner */}
-            <div className="rounded-2xl bg-gradient-to-br from-[#F0F9FF] to-[#E0F2FE] border border-[#BAE6FD] p-3.5 space-y-2.5">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-xs font-bold text-[#0C4A6E]">
-                    Khám phá từng Đường, Hẻm &amp; Lô đất nhỏ
-                  </div>
-                  <p className="text-[11px] text-[#334155] mt-0.5 leading-relaxed">
-                    Chọn <strong>Tỉnh → Huyện → Xã</strong> ở thanh trên hoặc di chuyển bản đồ rồi bấm quét để xem toàn bộ tuyến đường &amp; từng lô thực tế.
-                  </p>
-                </div>
+            {/* Signature Framed Cabin Window Banner */}
+            <div className="rounded-2xl border-[1.5px] border-[#0D2542] shadow-[0_3px_0_rgba(13,37,66,0.14)] overflow-hidden bg-white">
+              <div className="px-3.5 py-2 bg-[#FFFBE0] border-b border-[#0D2542]/20 flex items-center justify-between">
+                <span className="text-[10.5px] font-extrabold tracking-wide text-[#0D2542] uppercase">
+                  TRA CỨU ĐƯỜNG, HẺM &amp; LÔ NHỎ
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="w-3 h-1.5 rounded-full bg-[#0D2542]" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#6CB7EC]" />
+                </span>
               </div>
-              <button
-                type="button"
-                onClick={() => scanAt(mapCenter.lat, mapCenter.lng)}
-                disabled={isScanningMicro}
-                className="w-full h-[38px] rounded-xl bg-[#0EA5E9] hover:bg-[#0284C7] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                {isScanningMicro ? <Loader2 className="w-4 h-4 animate-spin" /> : <Radar className="w-4 h-4" />}
-                {isScanningMicro ? "Đang quét OpenStreetMap Overpass..." : "Quét Đường & Lô tại vùng đang xem"}
-              </button>
+              <div className="p-3.5 space-y-2.5">
+                <p className="text-[11.5px] text-[#415D78] leading-relaxed">
+                  Chọn <strong className="text-[#0D2542]">Tỉnh → Huyện → Xã</strong> ở thanh trên hoặc kéo bản đồ rồi bấm quét để xem toàn bộ tuyến đường &amp; từng lô thực tế.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => scanAt(mapCenter.lat, mapCenter.lng)}
+                  disabled={isScanningMicro}
+                  className="cabin-btn-sky w-full h-[38px] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {isScanningMicro ? <Loader2 className="w-4 h-4 animate-spin" /> : <Radar className="w-4 h-4" />}
+                  {isScanningMicro ? "Đang quét bản đồ khu vực..." : "Quét Đường & Lô vùng đang xem"}
+                </button>
+              </div>
             </div>
 
             {microExplore ? (

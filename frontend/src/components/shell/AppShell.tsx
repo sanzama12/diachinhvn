@@ -103,16 +103,16 @@ export function AppShell() {
               <button
                 type="button"
                 onClick={() => setInspectorOpen(!inspectorOpen)}
-                className="hidden md:inline-flex items-center gap-1.5 absolute top-3 right-3 z-20 h-[40px] px-3 rounded-xl bg-white/95 backdrop-blur-md border border-[#BAE6FD] text-xs font-bold text-[#0C4A6E] hover:bg-[#E0F2FE] shadow-sm transition-colors cursor-pointer"
+                className="hidden md:inline-flex items-center gap-1.5 absolute top-3 right-3 z-20 h-[38px] px-3.5 rounded-full bg-white border-[1.5px] border-[#0D2542] shadow-[0_2px_0_#0D2542] text-xs font-bold text-[#0D2542] hover:bg-[#FFFBE0] transition-colors cursor-pointer"
               >
-                {inspectorOpen ? <PanelRightClose className="w-4 h-4 text-[#0284C7]" /> : <PanelRightOpen className="w-4 h-4 text-[#0284C7]" />}
+                {inspectorOpen ? <PanelRightClose className="w-4 h-4 text-[#52A4E0]" /> : <PanelRightOpen className="w-4 h-4 text-[#52A4E0]" />}
                 <span>{inspectorOpen ? "Ẩn bảng" : "Mở tra cứu"}</span>
               </button>
             </div>
 
             {/* Clean Collapsible Right Drawer (380px Flex Sibling — Zero Overlap on Map Controls!) */}
             {inspectorOpen && (
-              <aside className="hidden md:flex flex-col w-[380px] shrink-0 h-full bg-white border-l border-[#BAE6FD] shadow-sm z-20">
+              <aside className="hidden md:flex flex-col w-[380px] shrink-0 h-full bg-[#F7FBFF] border-l-[1.5px] border-[#0D2542] z-20">
                 <ParcelInspector zoningPolygons={zoningData?.zones || []} />
               </aside>
             )}

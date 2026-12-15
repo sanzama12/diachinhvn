@@ -113,7 +113,7 @@ export function FloatingMapControls() {
 
   return (
     <>
-      {/* Clean Slim Left Vertical Tool Dock — Zero Top Map Clutter! */}
+      {/* Clean Slim Left Vertical Tool Dock — Light Cabin Sky + Butter Cream + Navy Ink */}
       <div className="absolute top-3 left-3 z-20 flex flex-col gap-2">
         {/* Primary Enterprise Action: Scan Real Streets & Footprints in Current View */}
         <button
@@ -121,21 +121,21 @@ export function FloatingMapControls() {
           onClick={handleScanCurrentViewport}
           disabled={isScanningMicro}
           title="Quét toàn bộ tên đường, hẻm & lô/công trình trong khu vực đang xem"
-          className="h-[42px] px-3.5 rounded-xl bg-[#0EA5E9] hover:bg-[#0284C7] disabled:opacity-70 text-white text-xs font-bold shadow-md border border-[#7DD3FC]/40 inline-flex items-center gap-2 transition-all cursor-pointer"
+          className="cabin-pill-cream h-[40px] px-4 text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer"
         >
           {isScanningMicro ? <Loader2 className="w-4 h-4 animate-spin" /> : <Radar className="w-4 h-4" />}
-          <span>{isScanningMicro ? "Đang quét..." : "Quét Đường & Lô vùng này"}</span>
+          <span>{isScanningMicro ? "Đang quét..." : "Quét Đường & Lô"}</span>
         </button>
 
         {/* Compact Vertical Tool Pill Stack */}
-        <div className="flex flex-col gap-1.5 bg-white/95 backdrop-blur-md p-1.5 rounded-2xl border border-[#BAE6FD] shadow-sm w-fit">
+        <div className="flex flex-col gap-1 bg-white/96 backdrop-blur-md p-1.5 rounded-2xl border-[1.5px] border-[#0D2542] shadow-[0_3px_0_rgba(13,37,66,0.16)] w-fit">
           <button
             type="button"
             onClick={handleCycleBasemap}
             title="Đổi nền bản đồ (Hybrid / Vệ tinh / Đường phố)"
-            className="h-[38px] px-2.5 rounded-xl hover:bg-[#E0F2FE] text-[#0C4A6E] text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+            className="h-[36px] px-2.5 rounded-xl hover:bg-[#EFF8FF] text-[#0D2542] text-xs font-bold inline-flex items-center gap-2 transition-colors cursor-pointer"
           >
-            <Satellite className="w-4 h-4 text-[#0284C7]" />
+            <Satellite className="w-4 h-4 text-[#52A4E0]" />
             <span>{basemapLabel}</span>
           </button>
 
@@ -143,22 +143,22 @@ export function FloatingMapControls() {
             type="button"
             onClick={() => setLayerPanelOpen((v) => !v)}
             title="Điều khiển lớp phủ & độ mờ quy hoạch"
-            className={`h-[38px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
-              layerPanelOpen ? "bg-[#0EA5E9] text-white" : "hover:bg-[#E0F2FE] text-[#0C4A6E]"
+            className={`h-[36px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              layerPanelOpen ? "bg-[#0D2542] text-[#FFF6BC]" : "hover:bg-[#EFF8FF] text-[#0D2542]"
             }`}
           >
             <Layers className="w-4 h-4" />
             <span>Lớp bản đồ</span>
           </button>
 
-          <div className="h-px bg-[#E0F2FE] mx-1" />
+          <div className="h-px bg-[#D5EEFD] mx-1" />
 
           <button
             type="button"
             onClick={() => setMeasureMode(measureMode === "distance" ? "none" : "distance")}
             title="Đo khoảng cách thực tế trên vệ tinh"
-            className={`h-[38px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
-              measureMode === "distance" ? "bg-[#0EA5E9] text-white" : "hover:bg-[#E0F2FE] text-[#0C4A6E]"
+            className={`h-[36px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              measureMode === "distance" ? "bg-[#6CB7EC] text-white" : "hover:bg-[#EFF8FF] text-[#0D2542]"
             }`}
           >
             <Ruler className="w-4 h-4" />
@@ -169,8 +169,8 @@ export function FloatingMapControls() {
             type="button"
             onClick={() => setMeasureMode(measureMode === "area" ? "none" : "area")}
             title="Đo diện tích khu đất"
-            className={`h-[38px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
-              measureMode === "area" ? "bg-[#0EA5E9] text-white" : "hover:bg-[#E0F2FE] text-[#0C4A6E]"
+            className={`h-[36px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              measureMode === "area" ? "bg-[#6CB7EC] text-white" : "hover:bg-[#EFF8FF] text-[#0D2542]"
             }`}
           >
             <Square className="w-4 h-4" />
@@ -181,7 +181,7 @@ export function FloatingMapControls() {
             <button
               type="button"
               onClick={clearMeasurePoints}
-              className="h-[34px] px-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-[#DC2626] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className="h-[34px] px-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-[#DC2626] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Xóa đo</span>

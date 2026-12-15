@@ -2,22 +2,29 @@
 @import "maplibre-gl/dist/maplibre-gl.css";
 
 /* ============================================================================
-   DiaChinhVN Pro — Light Cabin Blue Design Tokens (WCAG AA >= 4.5:1)
+   DiaChinhVN Pro — Soft Light Cabin Palette (Inspired by Cabin UI, Lighter & Airy)
    ============================================================================ */
 :root {
-  /* Light Cabin Blue Palette */
-  --cabin-primary: #5BA4CF;
-  --cabin-hover: #3D8BBE;
-  --cabin-soft: #EBF5FB;
-  --cabin-surface-soft: #F4F9FD;
-  --cabin-deep: #1B4965;
+  /* Soft Cabin Sky Blue (Dialed lighter & gentler for long GIS sessions) */
+  --cabin-sky: #D5EEFD;         /* Header & soft sky backdrop */
+  --cabin-sky-mid: #B9E1FA;     /* Subtle sky wave / accent surface */
+  --cabin-sky-soft: #EFF8FF;    /* Page & panel airy wash */
+  --cabin-primary: #6CB7EC;     /* Primary Cabin Blue button */
+  --cabin-hover: #52A4E0;       /* Hover Cabin Blue */
+
+  /* Signature Soft Butter Cream & Deep Cabin Navy Ink */
+  --cabin-cream: #FFF6BC;       /* Soft butter cream highlight pill */
+  --cabin-cream-soft: #FFFBE0;  /* Ultra-light cream card header */
+  --cabin-navy: #0D2542;        /* Crisp ink headings, borders, active pill */
+  --cabin-deep: #143A61;
 
   /* Neutral Surfaces & Borders */
   --surface-main: #FFFFFF;
-  --surface-subtle: #F8FBFE;
-  --border-cabin: #D4E6F1;
-  --text-primary: #0F172A;
-  --text-secondary: #475569;
+  --surface-subtle: #F5FAFF;
+  --border-cabin: #B8DCF4;
+  --border-ink: #163A5F;
+  --text-primary: #0D2542;
+  --text-secondary: #415D78;
 
   /* Semantic Heat Index (0-100) */
   --heat-cold: #60A5FA;
@@ -25,7 +32,7 @@
   --heat-warming: #FBBF24;
   --heat-hot: #F87171;
 
-  /* Legal Readiness (Luật Đất đai 2024) */
+  /* Legal Readiness */
   --legal-green: #10B981;
   --legal-amber: #F59E0B;
   --legal-red: #EF4444;
@@ -34,19 +41,18 @@
 @theme inline {
   --color-cabin-primary: var(--cabin-primary);
   --color-cabin-hover: var(--cabin-hover);
-  --color-cabin-soft: var(--cabin-soft);
-  --color-cabin-surface: var(--cabin-surface-soft);
-  --color-cabin-deep: var(--cabin-deep);
+  --color-cabin-soft: var(--cabin-sky-soft);
+  --color-cabin-surface: var(--surface-subtle);
+  --color-cabin-deep: var(--cabin-navy);
   --color-cabin-border: var(--border-cabin);
-  --color-surface-main: var(--surface-main);
-  --color-surface-subtle: var(--surface-subtle);
+  --color-cabin-cream: var(--cabin-cream);
   --font-sans: "Be Vietnam Pro", "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 html,
 body {
-  background-color: var(--surface-main);
+  background-color: var(--surface-subtle);
   color: var(--text-primary);
   font-family: "Be Vietnam Pro", "Inter", system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -61,67 +67,108 @@ body {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* Cabin UI Signature Utility Classes (Light, Tactile, Crisp Ink Borders) */
+.cabin-card {
+  background: #FFFFFF;
+  border: 1.5px solid #1E4468;
+  border-radius: 18px;
+  box-shadow: 0 3px 0 rgba(13, 37, 66, 0.14);
+}
+
+.cabin-card-soft {
+  background: #FFFFFF;
+  border: 1.5px solid #B8DCF4;
+  border-radius: 16px;
+  box-shadow: 0 2px 0 rgba(13, 37, 66, 0.06);
+}
+
+.cabin-pill-cream {
+  background: #FFF6BC;
+  color: #0D2542;
+  border: 1.5px solid #0D2542;
+  border-radius: 9999px;
+  box-shadow: 0 2px 0 #0D2542;
+  transition: transform 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+}
+.cabin-pill-cream:hover {
+  background: #FFF099;
+  transform: translateY(-1px);
+  box-shadow: 0 3px 0 #0D2542;
+}
+.cabin-pill-cream:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #0D2542;
+}
+
+.cabin-btn-sky {
+  background: #6CB7EC;
+  color: #FFFFFF;
+  border: 1.5px solid #0D2542;
+  border-radius: 12px;
+  box-shadow: 0 2px 0 #0D2542;
+  transition: transform 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+}
+.cabin-btn-sky:hover {
+  background: #55A6E0;
+  transform: translateY(-1px);
+  box-shadow: 0 3px 0 #0D2542;
+}
+.cabin-btn-sky:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #0D2542;
+}
+
 /* Mandatory tabular-nums for all prices, coordinates, areas, percentages */
 .tabular-data {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
 }
 
-/* Accessible focus ring in Light Cabin Blue */
 *:focus-visible {
-  outline: 2px solid var(--cabin-primary);
+  outline: 2px solid #52A4E0;
   outline-offset: 2px;
 }
 
-/* Shimmer loading skeleton */
 @keyframes cabinShimmer {
-  0% {
-    background-position: -400px 0;
-  }
-  100% {
-    background-position: 400px 0;
-  }
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
 }
 
 .skeleton-shimmer {
-  background: linear-gradient(90deg, #EBF5FB 25%, #F8FBFE 50%, #EBF5FB 75%);
+  background: linear-gradient(90deg, #E7F5FE 25%, #F7FBFF 50%, #E7F5FE 75%);
   background-size: 800px 100%;
   animation: cabinShimmer 1.4s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .skeleton-shimmer {
-    animation: none;
-  }
+  .skeleton-shimmer { animation: none; }
 }
 
-/* Subtle custom scrollbars for drawers and tables */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #F4F9FD;
+  background: #EFF8FF;
 }
 ::-webkit-scrollbar-thumb {
-  background: #B9D6E8;
+  background: #A7D5F2;
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #5BA4CF;
+  background: #6CB7EC;
 }
 
-/* MapLibre UI overrides to match Light Cabin Blue */
 .maplibregl-ctrl-attrib {
   font-size: 10px !important;
-  background: rgba(255, 255, 255, 0.84) !important;
-  color: #475569 !important;
-  border-radius: 6px 0 0 0 !important;
+  background: rgba(255, 255, 255, 0.88) !important;
+  color: #415D78 !important;
+  border-radius: 8px 0 0 0 !important;
 }
 .maplibregl-ctrl-group {
-  border: 1px solid #D4E6F1 !important;
-  box-shadow: 0 2px 8px rgba(27, 73, 101, 0.08) !important;
-  border-radius: 10px !important;
+  border: 1.5px solid #0D2542 !important;
+  box-shadow: 0 2px 0 rgba(13, 37, 66, 0.16) !important;
+  border-radius: 12px !important;
   overflow: hidden;
 }
 .maplibregl-ctrl-group button {
