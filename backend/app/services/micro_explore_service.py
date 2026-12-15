@@ -369,6 +369,18 @@ async def explore_micro_area(
             else tags.get("name") or f"Lô / Công trình #{idx + 1}"
         )
 
+        # Real OSM height / building:levels for accurate 3D WebGL extrusion
+        levels_val: int | None = None
+        height_m: float = 9.0
+        try:
+            if tags.get("height"):
+                height_m = max(3.0, min(220.0, float(str(tags["height"]).lower().replace("m", "").strip().split()[0])))
+            elif tags.get("building:levels"):
+                levels_val = max(1, min(65, int(float(str(tags["building:levels"]).strip()))))
+                height_m = round(levels_val * 3.4, 1)
+        except Exception:
+            height_m = 9.0
+
         closed_wgs = [[round(c[0], 7), round(c[1], 7)] for c in open_coords]
         closed_wgs.append(closed_wgs[0])
 
@@ -380,6 +392,8 @@ async def explore_micro_area(
                 "perimeter_m": round(perimeter_m, 1),
                 "vertex_count": n,
                 "edges_m": edges_m[:12],
+                "height_m": height_m,
+                "levels": levels_val,
                 "polylabel_wgs84": [round(label_wgs.lng, 7), round(label_wgs.lat, 7)],
                 "inscribed_radius_m": poly_res.inscribed_radius,
                 "min_label_zoom": poly_res.min_label_zoom,

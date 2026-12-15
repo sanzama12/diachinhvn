@@ -21,15 +21,61 @@ import type {
   ZoningPolygonRecord,
 } from "@/types/domain";
 
-function getBasemapTileUrls(mode: BasemapMode): string[] {
+/**
+ * High-DPI Retina 2x (512px mapped into 256px CSS = 4x pixel density) multi-shard tile URLs
+ * + Esri World Imagery Clarity (Maxar/Airbus cloud-free high-res surveying archive).
+ */
+function getBasemapConfig(mode: BasemapMode): { tiles: string[]; maxzoom: number; attribution: string } {
   const googleKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_TILE_KEY;
-  if (googleKey) {
+  if (googleKey && mode !== "clarity") {
     const mapType = mode === "satellite" ? "satellite" : mode === "hybrid" ? "hybrid" : "roadmap";
-    return [`https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?key=${googleKey}&mapType=${mapType}`];
+    return {
+      tiles: [`https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?key=${googleKey}&mapType=${mapType}&highDpi=true`],
+      maxzoom: 22,
+      attribution: "© Google Maps Tile API Retina · DiaChinhVN Pro",
+    };
   }
-  if (mode === "satellite") return ["https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}"];
-  if (mode === "hybrid") return ["https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"];
-  return ["https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}"];
+  if (mode === "clarity") {
+    return {
+      tiles: ["https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+      maxzoom: 19,
+      attribution: "© Esri World Imagery Clarity (Maxar) · DiaChinhVN Pro",
+    };
+  }
+  if (mode === "satellite") {
+    return {
+      tiles: [
+        "https://mt0.google.com/vt/lyrs=s&scale=2&hl=vi&x={x}&y={y}&z={z}",
+        "https://mt1.google.com/vt/lyrs=s&scale=2&hl=vi&x={x}&y={y}&z={z}",
+        "https://mt2.google.com/vt/lyrs=s&scale=2&hl=vi&x={x}&y={y}&z={z}",
+        "https://mt3.google.com/vt/lyrs=s&scale=2&hl=vi&x={x}&y={y}&z={z}",
+      ],
+      maxzoom: 21,
+      attribution: "© Google Satellite 2x Retina · DiaChinhVN Pro",
+    };
+  }
+  if (mode === "hybrid") {
+    return {
+      tiles: [
+        "https://mt0.google.com/vt/lyrs=y&scale=2&hl=vi&x={x}&y={y}&z={z}",
+        "https://mt1.google.com/vt/lyrs=y&scale=2&hl=vi&x={x}&y={y}&z={z}",
+        "https://mt2.google.com/vt/lyrs=y&scale=2&hl=vi&x={x}&y={y}&z={z}",
+        "https://mt3.google.com/vt/lyrs=y&scale=2&hl=vi&x={x}&y={y}&z={z}",
+      ],
+      maxzoom: 21,
+      attribution: "© Google Hybrid 2x Retina · OpenStreetMap · DiaChinhVN Pro",
+    };
+  }
+  return {
+    tiles: [
+      "https://mt0.google.com/vt/lyrs=m&scale=2&hl=vi&x={x}&y={y}&z={z}",
+      "https://mt1.google.com/vt/lyrs=m&scale=2&hl=vi&x={x}&y={y}&z={z}",
+      "https://mt2.google.com/vt/lyrs=m&scale=2&hl=vi&x={x}&y={y}&z={z}",
+      "https://mt3.google.com/vt/lyrs=m&scale=2&hl=vi&x={x}&y={y}&z={z}",
+    ],
+    maxzoom: 21,
+    attribution: "© Google Maps 2x Retina · DiaChinhVN Pro",
+  };
 }
 
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -50,6 +96,8 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
   const {
     selectedProvince,
     basemapMode,
+    is3DMode,
+    isHdEnhanced,
     showPlanningLayer,
     planningOpacity,
     showParcelLayer,
@@ -95,9 +143,12 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     return { totalDistance, areaSqm };
   }, [measureMode, measurePoints]);
 
-  // 1. Initialize Pure Native MapLibre GL Map (100% Unblocked Drag/Pan/Zoom/Touch!)
+  // 1. Initialize Ultra-HD Retina + 3D Terrain-Ready Native MapLibre GL v5 Map
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
+
+    const bm = getBasemapConfig(basemapMode);
+    const nativeDpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2.5) : 2;
 
     const map = new maplibregl.Map({
       container: containerRef.current,
@@ -109,15 +160,44 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
       touchZoomRotate: true,
       doubleClickZoom: true,
       keyboard: true,
+      maxPitch: 75,
+      fadeDuration: 120,
+      pixelRatio: nativeDpr,
+      canvasContextAttributes: {
+        antialias: true,
+        powerPreference: "high-performance",
+      },
       style: {
         version: 8,
+        sky: {
+          "sky-color": "#A9D9FA",
+          "sky-horizon-blend": 0.45,
+          "horizon-color": "#EFF8FF",
+          "horizon-fog-blend": 0.55,
+          "fog-color": "#E7F5FE",
+          "fog-ground-blend": 0.35,
+        },
+        light: {
+          anchor: "viewport",
+          color: "#FFFFFF",
+          intensity: 0.55,
+          position: [1.4, 180, 48],
+        },
         sources: {
           "basemap-raster": {
             type: "raster",
-            tiles: getBasemapTileUrls(basemapMode),
+            tiles: bm.tiles,
             tileSize: 256,
-            maxzoom: 21,
-            attribution: "© Google Maps · OpenStreetMap · DiaChinhVN Pro",
+            maxzoom: bm.maxzoom,
+            attribution: bm.attribution,
+          },
+          // Global AWS Mapzen Terrarium 3D Elevation DEM (free, fast, works across all 34 VN provinces!)
+          "terrain-dem": {
+            type: "raster-dem",
+            tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
+            encoding: "terrarium",
+            tileSize: 256,
+            maxzoom: 15,
           },
           "zoning-src": { type: "geojson", data: EMPTY_FC },
           "heat-src": { type: "geojson", data: EMPTY_FC },
@@ -139,6 +219,25 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             source: "basemap-raster",
             minzoom: 0,
             maxzoom: 22,
+            paint: {
+              "raster-resampling": "linear",
+              "raster-contrast": 0.1,
+              "raster-saturation": 0.14,
+              "raster-brightness-min": 0.02,
+            },
+          },
+          // Subtle 3D Relief Hillshade (visible in 3D mode to accentuate Đà Lạt, Sơn Trà, Tây Bắc slopes!)
+          {
+            id: "terrain-hillshade",
+            type: "hillshade",
+            source: "terrain-dem",
+            layout: { visibility: "none" },
+            paint: {
+              "hillshade-shadow-color": "#0D2542",
+              "hillshade-highlight-color": "#FFFFFF",
+              "hillshade-accent-color": "#52A4E0",
+              "hillshade-exaggeration": 0.35,
+            },
           },
           // Official Zoning Polygons
           {
@@ -154,11 +253,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             id: "zoning-line",
             type: "line",
             source: "zoning-src",
-            paint: {
-              "line-color": "#0D2542",
-              "line-width": 1.2,
-              "line-opacity": 0.75,
-            },
+            paint: { "line-color": "#0D2542", "line-width": 1.3, "line-opacity": 0.8 },
           },
           // H3 Heat Index
           {
@@ -184,8 +279,8 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             layout: { "line-cap": "round", "line-join": "round" },
             paint: {
               "line-color": "#0D2542",
-              "line-width": ["case", ["==", ["get", "road_class"], "ALLEY"], 4, 6],
-              "line-opacity": 0.45,
+              "line-width": ["case", ["==", ["get", "road_class"], "ALLEY"], 4, 6.2],
+              "line-opacity": 0.5,
             },
           },
           {
@@ -196,7 +291,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             paint: {
               "line-color": ["case", ["==", ["get", "road_class"], "ALLEY"], "#FFF6BC", "#7DD3FC"],
               "line-width": ["case", ["==", ["get", "road_class"], "ALLEY"], 2.4, 3.8],
-              "line-opacity": 0.92,
+              "line-opacity": 0.94,
             },
           },
           // Selected Glowing Street
@@ -205,7 +300,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             type: "line",
             source: "selected-street-src",
             layout: { "line-cap": "round", "line-join": "round" },
-            paint: { "line-color": "#FFFFFF", "line-width": 9, "line-opacity": 0.95 },
+            paint: { "line-color": "#FFFFFF", "line-width": 9.5, "line-opacity": 0.96 },
           },
           {
             id: "selected-street-line",
@@ -214,7 +309,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             layout: { "line-cap": "round", "line-join": "round" },
             paint: { "line-color": "#0EA5E9", "line-width": 5.5, "line-opacity": 1 },
           },
-          // Live Micro-Lot / Building Footprints
+          // 2D Footprints
           {
             id: "footprints-fill",
             type: "fill",
@@ -225,13 +320,50 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             id: "footprints-line",
             type: "line",
             source: "footprints-src",
-            paint: { "line-color": "#E0F2FE", "line-width": 1.3 },
+            paint: { "line-color": "#E0F2FE", "line-width": 1.4 },
+          },
+          // 3D Extruded Building Volumes (activated in 3D mode!)
+          {
+            id: "footprints-3d",
+            type: "fill-extrusion",
+            source: "footprints-src",
+            layout: { visibility: "none" },
+            paint: {
+              "fill-extrusion-color": [
+                "interpolate",
+                ["linear"],
+                ["coalesce", ["get", "height_m"], 9],
+                6,
+                "#B9E1FA",
+                18,
+                "#6CB7EC",
+                45,
+                "#2B7CB8",
+              ],
+              "fill-extrusion-height": ["coalesce", ["get", "height_m"], 9],
+              "fill-extrusion-base": 0,
+              "fill-extrusion-opacity": 0.78,
+              "fill-extrusion-vertical-gradient": true,
+            },
           },
           {
             id: "selected-footprint-fill",
             type: "fill",
             source: "selected-footprint-src",
-            paint: { "fill-color": "#FFF6BC", "fill-opacity": 0.52 },
+            paint: { "fill-color": "#FFF6BC", "fill-opacity": 0.55 },
+          },
+          {
+            id: "selected-footprint-3d",
+            type: "fill-extrusion",
+            source: "selected-footprint-src",
+            layout: { visibility: "none" },
+            paint: {
+              "fill-extrusion-color": "#FFF6BC",
+              "fill-extrusion-height": ["+", ["coalesce", ["get", "height_m"], 9], 1.5],
+              "fill-extrusion-base": 0,
+              "fill-extrusion-opacity": 0.9,
+              "fill-extrusion-vertical-gradient": true,
+            },
           },
           {
             id: "selected-footprint-line",
@@ -239,24 +371,24 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             source: "selected-footprint-src",
             paint: { "line-color": "#0D2542", "line-width": 2.8 },
           },
-          // Active Digitized VN-2000 Parcel
+          // Active Digitized VN-2000 Parcel (2D + 3D elevated slab)
           {
             id: "parcel-fill",
             type: "fill",
             source: "parcel-src",
-            paint: { "fill-color": "#6CB7EC", "fill-opacity": 0.35 },
+            paint: { "fill-color": "#6CB7EC", "fill-opacity": 0.36 },
           },
           {
             id: "parcel-casing",
             type: "line",
             source: "parcel-src",
-            paint: { "line-color": "#FFFFFF", "line-width": 4.5 },
+            paint: { "line-color": "#FFFFFF", "line-width": 4.8 },
           },
           {
             id: "parcel-line",
             type: "line",
             source: "parcel-src",
-            paint: { "line-color": "#0D2542", "line-width": 2.2 },
+            paint: { "line-color": "#0D2542", "line-width": 2.4 },
           },
           {
             id: "parcel-corners",
@@ -269,7 +401,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
               "circle-stroke-width": 2,
             },
           },
-          // Focus Pin (Locality or Clicked Point)
+          // Focus Pin
           {
             id: "focus-pin-halo",
             type: "circle",
@@ -293,7 +425,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
               "circle-stroke-width": 2,
             },
           },
-          // Interactive Ruler Layers
+          // Interactive Ruler
           {
             id: "measure-fill",
             type: "fill",
@@ -322,15 +454,14 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
       center: [selectedProvince.centroid_lng, selectedProvince.centroid_lat],
       zoom: 12,
       minZoom: 5,
-      maxZoom: 21,
+      maxZoom: 22,
       attributionControl: { compact: true },
     });
 
-    map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "bottom-right");
+    map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "bottom-right");
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: "metric" }), "bottom-left");
 
-    // Hover pointer cue on interactive footprints & streets
-    for (const lid of ["footprints-fill", "streets-line"]) {
+    for (const lid of ["footprints-fill", "footprints-3d", "streets-line"]) {
       map.on("mouseenter", lid, () => {
         if (useMapStore.getState().measureMode === "none") map.getCanvas().style.cursor = "pointer";
       });
@@ -367,7 +498,6 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
       });
     });
 
-    // Native Click Handling (MapLibre automatically suppresses `click` during dragPan!)
     map.on("click", async (ev) => {
       const state = useMapStore.getState();
       if (state.measureMode !== "none") {
@@ -375,8 +505,8 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         return;
       }
 
-      // 1. Check if user clicked an individual building/lot footprint
-      const fpHits = map.queryRenderedFeatures(ev.point, { layers: ["footprints-fill"] });
+      // 1. Pick 2D or 3D building/lot footprint
+      const fpHits = map.queryRenderedFeatures(ev.point, { layers: ["footprints-3d", "footprints-fill"] });
       if (fpHits.length > 0) {
         const fpId = String(fpHits[0].properties?.footprint_id || "");
         const fp = footprintLookupRef.current.get(fpId);
@@ -386,7 +516,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         }
       }
 
-      // 2. Check if user clicked a highlighted street / alley
+      // 2. Pick highlighted street / alley
       const stHits = map.queryRenderedFeatures(ev.point, { layers: ["streets-line", "streets-casing"] });
       if (stHits.length > 0) {
         const stId = String(stHits[0].properties?.street_id || "");
@@ -397,25 +527,21 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         }
       }
 
-      // 3. Otherwise reverse-inspect the exact clicked coordinate (VN-2000 + nearest road)
+      // 3. Reverse-inspect clicked point
       const { lat, lng } = ev.lngLat;
       setIsInspectingPoint(true);
       try {
         const res = await diachinhApi.inspectPoint(lat, lng, state.selectedProvince.province_code);
         setInspectedPoint(res);
       } catch {
-        // Ignore network hiccup
+        // Ignore hiccup
       } finally {
         setIsInspectingPoint(false);
       }
     });
 
-    // Automatically resize MapLibre canvas whenever Right Drawer opens/closes or window resizes!
-    const ro = new ResizeObserver(() => {
-      map.resize();
-    });
+    const ro = new ResizeObserver(() => map.resize());
     ro.observe(containerRef.current);
-
     mapRef.current = map;
 
     return () => {
@@ -428,37 +554,97 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 2. Update cursor style when switching Measure mode
+  // 2. Real-Time 3D Terrain Mesh + 3D Building Extrusion + Camera Pitch Toggle
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const apply3D = () => {
+      if (is3DMode) {
+        try {
+          map.setTerrain({ source: "terrain-dem", exaggeration: 1.35 });
+        } catch {
+          // Safe fallback if WebGL terrain unsupported
+        }
+        if (map.getLayer("terrain-hillshade")) map.setLayoutProperty("terrain-hillshade", "visibility", "visible");
+        if (map.getLayer("footprints-3d")) map.setLayoutProperty("footprints-3d", "visibility", "visible");
+        if (map.getLayer("selected-footprint-3d")) map.setLayoutProperty("selected-footprint-3d", "visibility", "visible");
+        map.easeTo({ pitch: 56, bearing: -18, duration: 700 });
+      } else {
+        try {
+          map.setTerrain(null);
+        } catch {
+          // ignore
+        }
+        if (map.getLayer("terrain-hillshade")) map.setLayoutProperty("terrain-hillshade", "visibility", "none");
+        if (map.getLayer("footprints-3d")) map.setLayoutProperty("footprints-3d", "visibility", "none");
+        if (map.getLayer("selected-footprint-3d")) map.setLayoutProperty("selected-footprint-3d", "visibility", "none");
+        map.easeTo({ pitch: 0, bearing: 0, duration: 550 });
+      }
+    };
+    if (map.isStyleLoaded()) apply3D();
+    else map.once("load", apply3D);
+  }, [is3DMode]);
+
+  // 3. GPU HD+ Clarity / Contrast Sharpening Shader Toggle
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const applyHd = () => {
+      if (!map.getLayer("basemap-layer")) return;
+      map.setPaintProperty("basemap-layer", "raster-contrast", isHdEnhanced ? 0.14 : 0);
+      map.setPaintProperty("basemap-layer", "raster-saturation", isHdEnhanced ? 0.18 : 0);
+      map.setPaintProperty("basemap-layer", "raster-brightness-min", isHdEnhanced ? 0.02 : 0);
+    };
+    if (map.isStyleLoaded()) applyHd();
+    else map.once("load", applyHd);
+  }, [isHdEnhanced, basemapMode]);
+
+  // 4. Cursor mode sync
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     map.getCanvas().style.cursor = measureMode !== "none" ? "crosshair" : "grab";
   }, [measureMode]);
 
-  // 3. Switch Basemap dynamically (Hybrid / Satellite / Roadmap)
+  // 5. Switch Basemap (Google Hybrid 2x / Satellite 2x / Esri Clarity Maxar / Roadmap 2x)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     const apply = () => {
+      const bm = getBasemapConfig(basemapMode);
       if (map.getLayer("basemap-layer")) map.removeLayer("basemap-layer");
       if (map.getSource("basemap-raster")) map.removeSource("basemap-raster");
       map.addSource("basemap-raster", {
         type: "raster",
-        tiles: getBasemapTileUrls(basemapMode),
+        tiles: bm.tiles,
         tileSize: 256,
-        maxzoom: 21,
+        maxzoom: bm.maxzoom,
+        attribution: bm.attribution,
       });
       const firstId = map.getStyle().layers?.[0]?.id;
       map.addLayer(
-        { id: "basemap-layer", type: "raster", source: "basemap-raster", minzoom: 0, maxzoom: 22 },
+        {
+          id: "basemap-layer",
+          type: "raster",
+          source: "basemap-raster",
+          minzoom: 0,
+          maxzoom: 22,
+          paint: {
+            "raster-resampling": "linear",
+            "raster-contrast": isHdEnhanced ? 0.14 : 0,
+            "raster-saturation": isHdEnhanced ? 0.18 : 0,
+            "raster-brightness-min": isHdEnhanced ? 0.02 : 0,
+          },
+        },
         firstId
       );
     };
     if (map.isStyleLoaded()) apply();
     else map.once("load", apply);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [basemapMode]);
 
-  // 4. Custom Provincial WMS / XYZ Raster Layers
+  // 6. Custom Provincial WMS / XYZ Raster Layers
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -484,7 +670,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     else map.once("load", sync);
   }, [customOverlays, showPlanningLayer, planningOpacity, canSeePlanning]);
 
-  // 5. Smooth Fly-To Camera (yields immediately if user starts dragging!)
+  // 7. Smooth Fly-To Camera
   useEffect(() => {
     if (!flyToTarget || !mapRef.current) return;
     mapRef.current.flyTo({
@@ -494,7 +680,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     });
   }, [flyToTarget]);
 
-  // 6. Sync All Native WebGL GeoJSON Data Sources & Non-Blocking HTML Labels
+  // 8. Sync All GeoJSON Layers & Non-Blocking Cabin Markers
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -505,7 +691,6 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         if (src) src.setData(fc);
       };
 
-      // Zoning
       if (map.getLayer("zoning-fill")) {
         map.setPaintProperty("zoning-fill", "fill-opacity", (planningOpacity / 100) * 0.72);
       }
@@ -523,7 +708,6 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
           : EMPTY_FC
       );
 
-      // Heat Index
       setGeo(
         "heat-src",
         canSeeHeat && showHeatmapLayer && heatMetrics.length > 0
@@ -538,7 +722,6 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
           : EMPTY_FC
       );
 
-      // Live Micro-Streets & Lookup
       const sMap = new Map<string, MicroStreetItem>();
       const streetFeatures: GeoJSON.Feature[] = [];
       if (showMicroStreets && microExplore?.streets?.length) {
@@ -556,7 +739,6 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
       streetLookupRef.current = sMap;
       setGeo("streets-src", { type: "FeatureCollection", features: streetFeatures });
 
-      // Selected Street Highlight
       setGeo(
         "selected-street-src",
         selectedStreet
@@ -571,7 +753,6 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
           : EMPTY_FC
       );
 
-      // Live Building / Micro-Lot Footprints
       const fpMap = new Map<string, MicroFootprintItem>();
       const fpFeatures: GeoJSON.Feature[] = [];
       if (showMicroFootprints && microExplore?.footprints?.length) {
@@ -579,7 +760,11 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
           fpMap.set(fp.footprint_id, fp);
           fpFeatures.push({
             type: "Feature",
-            properties: { footprint_id: fp.footprint_id, area_sqm: fp.area_sqm },
+            properties: {
+              footprint_id: fp.footprint_id,
+              area_sqm: fp.area_sqm,
+              height_m: fp.height_m ?? 9,
+            },
             geometry: { type: "Polygon", coordinates: [fp.wgs84_ring] },
           });
         }
@@ -595,7 +780,10 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
               features: [
                 {
                   type: "Feature",
-                  properties: { footprint_id: selectedFootprint.footprint_id },
+                  properties: {
+                    footprint_id: selectedFootprint.footprint_id,
+                    height_m: selectedFootprint.height_m ?? 10,
+                  },
                   geometry: { type: "Polygon", coordinates: [selectedFootprint.wgs84_ring] },
                 },
               ],
@@ -603,7 +791,6 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
           : EMPTY_FC
       );
 
-      // Active Digitized VN-2000 Parcel
       setGeo(
         "parcel-src",
         showParcelLayer && activeParcel
@@ -633,7 +820,6 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
           : EMPTY_FC
       );
 
-      // Focus Pin
       const pinInfo = inspectedPoint
         ? {
             lng: inspectedPoint.wgs84.lng,
@@ -656,7 +842,6 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
           : EMPTY_FC
       );
 
-      // Interactive Ruler
       setGeo(
         "measure-poly-src",
         measureMode === "area" && measurePoints.length >= 3
@@ -695,7 +880,6 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
           : EMPTY_FC
       );
 
-      // Non-blocking pointer-events-none crisp Vietnamese Cabin labels (Pin, Selected Lot, Parcel Edges)
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
 
@@ -767,7 +951,8 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
       <div
         ref={containerRef}
         className="w-full h-full"
-        aria-label="Bản đồ địa chính vệ tinh DiaChinhVN Pro"
+        style={isHdEnhanced ? { filter: "contrast(1.06) saturate(1.06)" } : undefined}
+        aria-label="Bản đồ địa chính vệ tinh Siêu nét 2x Retina & 3D DiaChinhVN Pro"
       />
 
       {/* Ruler HUD */}
@@ -791,11 +976,16 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         </div>
       )}
 
-      {/* Compact Non-Blocking Bottom Telemetry Pill */}
+      {/* Compact Bottom Telemetry Pill */}
       <div className="pointer-events-none hidden lg:flex absolute bottom-3 left-1/2 -translate-x-1/2 z-20 items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/95 backdrop-blur-md border-[1.5px] border-[#0D2542] shadow-[0_2px_0_rgba(13,37,66,0.16)] text-[11px] text-[#0D2542] tabular-data font-mono whitespace-nowrap">
         <span className="font-sans font-extrabold text-[#0D2542] px-2 py-0.5 rounded-full bg-[#FFF6BC] border border-[#0D2542]/40">
           {lodLabel}
         </span>
+        {is3DMode && (
+          <span className="font-sans font-extrabold text-white px-2 py-0.5 rounded-full bg-[#0D2542]">
+            3D DEM
+          </span>
+        )}
         <span>
           <strong className="text-[#415D78]">VN-2000 ({selectedProvince.central_meridian_deg}°):</strong> X{" "}
           {cursor.vn2000X.toFixed(1)} · Y {cursor.vn2000Y.toFixed(1)}

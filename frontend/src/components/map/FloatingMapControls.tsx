@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import {
+  Box,
   Building2,
   Flame,
   Layers,
@@ -14,6 +15,7 @@ import {
   Ruler,
   Satellite,
   SlidersHorizontal,
+  Sparkles,
   Square,
   Trash2,
   X,
@@ -31,6 +33,10 @@ export function FloatingMapControls() {
     mapCenter,
     basemapMode,
     setBasemapMode,
+    is3DMode,
+    setIs3DMode,
+    isHdEnhanced,
+    setIsHdEnhanced,
     showPlanningLayer,
     setShowPlanningLayer,
     planningOpacity,
@@ -84,7 +90,7 @@ export function FloatingMapControls() {
   }
 
   function handleCycleBasemap() {
-    const order: BasemapMode[] = ["hybrid", "satellite", "roadmap"];
+    const order: BasemapMode[] = ["hybrid", "satellite", "clarity", "roadmap"];
     const next = order[(order.indexOf(basemapMode) + 1) % order.length];
     setBasemapMode(next);
   }
@@ -109,7 +115,14 @@ export function FloatingMapControls() {
     setWmsModalOpen(false);
   }
 
-  const basemapLabel = basemapMode === "hybrid" ? "Hybrid" : basemapMode === "satellite" ? "Vệ tinh" : "Bản đồ";
+  const basemapLabel =
+    basemapMode === "hybrid"
+      ? "Hybrid 2x"
+      : basemapMode === "satellite"
+        ? "Vệ tinh 2x"
+        : basemapMode === "clarity"
+          ? "Maxar HD"
+          : "Bản đồ 2x";
 
   return (
     <>
@@ -137,6 +150,30 @@ export function FloatingMapControls() {
           >
             <Satellite className="w-4 h-4 text-[#52A4E0]" />
             <span>{basemapLabel}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIs3DMode(!is3DMode)}
+            title="Bật/tắt Địa hình 3D (DEM) & Khối công trình 3D"
+            className={`h-[36px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              is3DMode ? "bg-[#0D2542] text-[#FFF6BC]" : "hover:bg-[#EFF8FF] text-[#0D2542]"
+            }`}
+          >
+            <Box className="w-4 h-4" />
+            <span>{is3DMode ? "3D Đang bật" : "Chế độ 3D"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsHdEnhanced(!isHdEnhanced)}
+            title="Tăng cường độ nét & tương phản ảnh vệ tinh (HD+)"
+            className={`h-[36px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              isHdEnhanced ? "bg-[#E7F5FE] text-[#0D2542] border border-[#6CB7EC]" : "hover:bg-[#EFF8FF] text-[#0D2542]"
+            }`}
+          >
+            <Sparkles className="w-4 h-4 text-[#52A4E0]" />
+            <span>{isHdEnhanced ? "Siêu nét HD+" : "Nét tiêu chuẩn"}</span>
           </button>
 
           <button
@@ -207,23 +244,24 @@ export function FloatingMapControls() {
             </button>
           </div>
 
-          {/* Basemap Pills */}
-          <div className="grid grid-cols-3 gap-1.5">
+          {/* Basemap Pills (2x Retina + Esri Maxar Clarity) */}
+          <div className="grid grid-cols-2 gap-1.5">
             {(
               [
-                { id: "hybrid", label: "Hybrid" },
-                { id: "satellite", label: "Vệ tinh" },
-                { id: "roadmap", label: "Đường phố" },
+                { id: "hybrid", label: "Hybrid 2x HD" },
+                { id: "satellite", label: "Vệ tinh 2x HD" },
+                { id: "clarity", label: "Maxar Clarity" },
+                { id: "roadmap", label: "Đường phố 2x" },
               ] as const
             ).map((bm) => (
               <button
                 key={bm.id}
                 type="button"
                 onClick={() => setBasemapMode(bm.id)}
-                className={`h-[34px] rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                className={`h-[34px] rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                   basemapMode === bm.id
-                    ? "bg-[#0EA5E9] text-white border-[#0284C7]"
-                    : "bg-[#F0F9FF] text-[#0C4A6E] border-[#BAE6FD] hover:bg-[#E0F2FE]"
+                    ? "bg-[#0D2542] text-[#FFF6BC] border-[#0D2542]"
+                    : "bg-[#EFF8FF] text-[#0D2542] border-[#B8DCF4] hover:bg-[#D5EEFD]"
                 }`}
               >
                 {bm.label}

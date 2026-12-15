@@ -7,7 +7,7 @@ export type AccountStatus = "PENDING_APPROVAL" | "APPROVED" | "SUSPENDED";
 export type DataSyncStatus = "OFFICIAL_SYNCED" | "PARTIAL_SYNCED" | "UNSYNCED";
 export type LegalReadinessLevel = "GREEN" | "AMBER" | "RED";
 export type WorkspaceTab = "map" | "digitizer" | "market" | "legal" | "admin";
-export type BasemapMode = "satellite" | "hybrid" | "roadmap";
+export type BasemapMode = "satellite" | "hybrid" | "clarity" | "roadmap";
 
 export interface FeatureFlags {
   perm_state_price: boolean;
@@ -368,6 +368,8 @@ export interface MicroFootprintItem {
   perimeter_m: number;
   vertex_count: number;
   edges_m: number[];
+  height_m?: number;
+  levels?: number | null;
   polylabel_wgs84: [number, number];
   inscribed_radius_m: number;
   min_label_zoom: number;

@@ -80,6 +80,12 @@ interface MapWorkspaceState {
   basemapMode: BasemapMode;
   setBasemapMode: (mode: BasemapMode) => void;
 
+  is3DMode: boolean;
+  setIs3DMode: (v: boolean) => void;
+
+  isHdEnhanced: boolean;
+  setIsHdEnhanced: (v: boolean) => void;
+
   showPlanningLayer: boolean;
   setShowPlanningLayer: (v: boolean) => void;
   planningOpacity: number;
@@ -235,6 +241,12 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
 
   basemapMode: "hybrid",
   setBasemapMode: (basemapMode) => set({ basemapMode }),
+
+  is3DMode: false,
+  setIs3DMode: (is3DMode) => set({ is3DMode }),
+
+  isHdEnhanced: true,
+  setIsHdEnhanced: (isHdEnhanced) => set({ isHdEnhanced }),
 
   showPlanningLayer: true,
   setShowPlanningLayer: (showPlanningLayer) => set({ showPlanningLayer }),
