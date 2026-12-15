@@ -1,0 +1,43 @@
+# Martin Vector Tile Server Configuration for DiaChinhVN Pro
+# Serves PostGIS spatial tables directly as ultra-lightweight Mapbox Vector Tiles (.pbf)
+listen_addresses: "0.0.0.0:3000"
+worker_processes: 4
+cache_size_mb: 512
+
+postgres:
+  auto_publish: false
+  tables:
+    zoning_polygons:
+      schema: public
+      table: zoning_polygons
+      srid: 4326
+      geometry_column: geom
+      id_column: zoning_id
+      minzoom: 10
+      maxzoom: 18
+      bounds: [102.14, 8.18, 109.47, 23.39]
+      properties:
+        province_code: varchar
+        land_code: varchar
+        zone_name: varchar
+        planning_period: varchar
+        source_agency: varchar
+        legal_document: varchar
+        official_url: text
+
+    parcels:
+      schema: public
+      table: parcels
+      srid: 4326
+      geometry_column: geom
+      id_column: parcel_id
+      minzoom: 15
+      maxzoom: 22
+      bounds: [102.14, 8.18, 109.47, 23.39]
+      properties:
+        province_code: varchar
+        map_sheet_no: int4
+        parcel_no: int4
+        land_code: varchar
+        area_sqm: float8
+        origin_type: varchar

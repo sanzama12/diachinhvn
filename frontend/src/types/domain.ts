@@ -1,0 +1,267 @@
+/**
+ * Strict Domain Types for DiaChinhVN Pro (Zero `any` Policy).
+ */
+
+export type UserRole = "USER" | "ADMIN" | "DATA_STEWARD";
+export type AccountStatus = "PENDING_APPROVAL" | "APPROVED" | "SUSPENDED";
+export type DataSyncStatus = "OFFICIAL_SYNCED" | "PARTIAL_SYNCED" | "UNSYNCED";
+export type LegalReadinessLevel = "GREEN" | "AMBER" | "RED";
+export type WorkspaceTab = "map" | "digitizer" | "market" | "legal" | "admin";
+export type BasemapMode = "satellite" | "hybrid" | "roadmap";
+
+export interface FeatureFlags {
+  perm_state_price: boolean;
+  perm_planning_map: boolean;
+  perm_heat_index: boolean;
+  perm_parcel_vn2000: boolean;
+  perm_legal_prescreen: boolean;
+}
+
+export type FeatureFlagKey = keyof FeatureFlags;
+
+export interface UserProfile {
+  user_id: string;
+  email: string | null;
+  phone: string | null;
+  full_name: string;
+  organization: string | null;
+  role: UserRole;
+  status: AccountStatus;
+  approved_by?: string | null;
+  approved_at?: string | null;
+  last_login_at?: string | null;
+  created_at: string;
+  feature_flags: FeatureFlags;
+}
+
+export interface LegacyMeridianOption {
+  label: string;
+  meridian_deg: number;
+}
+
+export interface ProvinceRecord {
+  province_code: string;
+  name_vi: string;
+  short_name: string;
+  admin_type: "Thành phố trực thuộc TW" | "Tỉnh";
+  region: string;
+  capital_name: string;
+  merged_from: string[];
+  is_merged: boolean;
+  central_meridian_deg: number;
+  zone_width_deg: 3 | 6;
+  scale_factor: number;
+  legacy_meridians: LegacyMeridianOption[];
+  centroid_lat: number;
+  centroid_lng: number;
+  bbox: [number, number, number, number];
+  official_portal_url: string;
+  national_portal_url: string;
+  planning_sync_status: DataSyncStatus;
+  price_sync_status: DataSyncStatus;
+  heat_sync_status: DataSyncStatus;
+}
+
+export interface LandUseCodeSpec {
+  land_code: string;
+  name_vi: string;
+  land_group: string;
+  color_number: number;
+  rgb: [number, number, number];
+  hex_color: string;
+  is_buildable: boolean;
+  is_convertible: boolean;
+  is_public_acquisition: boolean;
+  legal_explanation: string;
+  reference_clause: string;
+}
+
+export interface SourceProvenance {
+  source_agency: string;
+  legal_document: string;
+  effective_date: string;
+  official_url: string;
+}
+
+export interface DataSourceRecord {
+  source_id: string;
+  province_code: string | null;
+  source_name: string;
+  source_type: "WMS" | "XYZ" | "MVT" | "GEOJSON" | "PDF_DECISION" | "PORTAL_WEB" | "SENTINEL_STAC";
+  data_domain: "PLANNING_MAP" | "STATE_LAND_PRICE" | "CADASTRE_PARCEL" | "AUCTION_MARKET" | "SATELLITE_IMAGERY";
+  source_agency: string;
+  legal_document: string;
+  effective_date: string | null;
+  official_url: string;
+  service_endpoint: string | null;
+  wms_layers: string | null;
+  is_active: boolean;
+  is_verified_official: boolean;
+  last_synced_at: string | null;
+  notes: string | null;
+}
+
+export interface StateLandPriceRecord extends SourceProvenance {
+  price_id: string;
+  province_code: string;
+  source_id: string;
+  ward_or_area_name: string;
+  street_name: string;
+  segment_from: string;
+  segment_to: string;
+  land_code: string;
+  land_name_vi: string;
+  hex_color: string;
+  vt1_vnd_sqm: number;
+  vt2_vnd_sqm: number | null;
+  vt3_vnd_sqm: number | null;
+  vt4_vnd_sqm: number | null;
+  verified_market_min_vnd_sqm: number | null;
+  verified_market_max_vnd_sqm: number | null;
+  previous_vt1_vnd_sqm: number | null;
+  yoy_adjustment_pct: number | null;
+}
+
+export interface HeatIndexMetricRecord extends SourceProvenance {
+  metric_id: string;
+  province_code: string;
+  source_id: string;
+  area_label: string;
+  period_month: string;
+  h3_index: string;
+  quadkey_l12: string;
+  centroid_lat: number;
+  centroid_lng: number;
+  price_momentum_score: number;
+  search_demand_score: number;
+  infra_planning_score: number;
+  auction_tx_score: number;
+  composite_heat_score: number;
+  heat_band_vi: string;
+  heat_color_hex: string;
+  hexagon_wgs84_ring: [number, number][];
+}
+
+export interface ZoningPolygonRecord extends SourceProvenance {
+  zoning_id: string;
+  province_code: string;
+  source_id: string;
+  land_code: string;
+  land_name_vi: string;
+  hex_color: string;
+  legal_explanation: string;
+  is_buildable: boolean;
+  is_public_acquisition: boolean;
+  zone_name: string;
+  planning_period: string;
+  plan_scale: string;
+  area_sqm: number;
+  wgs84_ring: [number, number][];
+  bbox: [number, number, number, number];
+}
+
+export interface ParcelVertexVN2000 {
+  index: number;
+  x_northing: number;
+  y_easting: number;
+}
+
+export interface EdgeMetric {
+  edge_index: number;
+  from_vertex: number;
+  to_vertex: number;
+  length_m: number;
+  azimuth_deg: number;
+  midpoint_wgs84: [number, number];
+}
+
+export interface ZoningOverlapItem extends SourceProvenance {
+  zoning_id: string;
+  land_code: string;
+  land_name_vi: string;
+  hex_color: string;
+  zone_name: string;
+  overlap_area_sqm: number;
+  overlap_ratio_pct: number;
+  is_public_acquisition: boolean;
+  legal_explanation: string;
+}
+
+export interface AnalyzedParcelResult {
+  parcel_id: string | null;
+  province_code: string;
+  province_name: string;
+  central_meridian_deg: number;
+  zone_width_deg: 3 | 6;
+  map_sheet_no: number;
+  parcel_no: number;
+  land_code: string | null;
+  vertices_vn2000: ParcelVertexVN2000[];
+  geometry: {
+    area_sqm: number;
+    perimeter_m: number;
+    vertex_count: number;
+    centroid_vn2000: { x_northing: number; y_easting: number };
+    centroid_wgs84: { lng: number; lat: number };
+    edges: EdgeMetric[];
+    wgs84_ring: [number, number][];
+  };
+  spatial_index: {
+    h3_res10: string;
+    quadkey_l18: string;
+  };
+  zoning_overlay: {
+    parcel_area_sqm: number;
+    has_official_zoning_coverage: boolean;
+    overlaps: ZoningOverlapItem[];
+    uncovered_area_sqm: number;
+    uncovered_ratio_pct: number;
+    has_acquisition_risk: boolean;
+  };
+  no_official_zoning_notice: {
+    status: "NO_OFFICIAL_SOURCE";
+    message: string;
+    official_portal_url: string;
+    national_portal_url: string;
+  } | null;
+  disclaimer: string;
+}
+
+export interface CustomOverlayLayer {
+  id: string;
+  name: string;
+  type: "WMS" | "XYZ";
+  tileUrl: string;
+  sourceAgency: string;
+  legalDocument: string;
+  officialUrl: string;
+  visible: boolean;
+}
+
+export interface LegalPrescreenCheck {
+  criterion: string;
+  status: "PASS" | "WARN" | "FAIL";
+  detail: string;
+  clause: string;
+}
+
+export interface LegalPrescreenResult {
+  readiness_level: LegalReadinessLevel;
+  readiness_label_vi: string;
+  readiness_score: number;
+  checks: LegalPrescreenCheck[];
+  missing_documents: string[];
+  statutory_citations: Array<{ article: string; document: string; summary: string }>;
+  disclaimer: string;
+}
+
+export interface AuditLogEntry {
+  log_id: number;
+  actor_user_id: string | null;
+  actor_name: string | null;
+  action_type: string;
+  target_entity: string;
+  target_id: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+}

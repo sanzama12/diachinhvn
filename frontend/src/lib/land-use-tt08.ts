@@ -1,0 +1,268 @@
+/**
+ * Official Land Use Codes & RGB/HEX Color Table per Thông tư 08/2024/TT-BTNMT (Phụ lục II & V).
+ */
+
+import type { LandUseCodeSpec } from "@/types/domain";
+
+export const LAND_USE_TT08: LandUseCodeSpec[] = [
+  {
+    land_code: "ODT",
+    name_vi: "Đất ở tại đô thị",
+    land_group: "Đất phi nông nghiệp",
+    color_number: 46,
+    rgb: [255, 160, 255],
+    hex_color: "#FFA0FF",
+    is_buildable: true,
+    is_convertible: false,
+    is_public_acquisition: false,
+    legal_explanation:
+      "Được phép xây dựng nhà ở và công trình phục vụ đời sống đô thị theo Giấy phép xây dựng, chỉ giới đường đỏ và mật độ xây dựng quy hoạch phân khu.",
+    reference_clause: "Phụ lục II & V - Thông tư 08/2024/TT-BTNMT",
+  },
+  {
+    land_code: "ONT",
+    name_vi: "Đất ở tại nông thôn",
+    land_group: "Đất phi nông nghiệp",
+    color_number: 45,
+    rgb: [255, 208, 255],
+    hex_color: "#FFD0FF",
+    is_buildable: true,
+    is_convertible: false,
+    is_public_acquisition: false,
+    legal_explanation:
+      "Được phép xây dựng nhà ở nông thôn phù hợp quy hoạch chung xây dựng xã / điểm dân cư nông thôn.",
+    reference_clause: "Phụ lục II & V - Thông tư 08/2024/TT-BTNMT",
+  },
+  {
+    land_code: "LUC",
+    name_vi: "Đất chuyên trồng lúa",
+    land_group: "Đất nông nghiệp",
+    color_number: 5,
+    rgb: [255, 252, 140],
+    hex_color: "#FFFC8C",
+    is_buildable: false,
+    is_convertible: true,
+    is_public_acquisition: false,
+    legal_explanation:
+      "Đất nông nghiệp bảo vệ nghiêm ngặt. Không được xây dựng nhà ở trái phép; chuyển mục đích sang đất ở cần phù hợp quy hoạch sử dụng đất và được cơ quan có thẩm quyền cho phép theo Luật Đất đai 2024.",
+    reference_clause: "Phụ lục II & V - Thông tư 08/2024/TT-BTNMT",
+  },
+  {
+    land_code: "HNK",
+    name_vi: "Đất trồng cây hằng năm khác",
+    land_group: "Đất nông nghiệp",
+    color_number: 11,
+    rgb: [255, 240, 180],
+    hex_color: "#FFF0B4",
+    is_buildable: false,
+    is_convertible: true,
+    is_public_acquisition: false,
+    legal_explanation:
+      "Mã chuẩn hóa theo Thông tư 08/2024 thay BHK/NHK cũ. Có thể xem xét chuyển sang ODT/ONT khi nằm trong vùng quy hoạch đất ở.",
+    reference_clause: "Phụ lục II & V - Thông tư 08/2024/TT-BTNMT",
+  },
+  {
+    land_code: "CLN",
+    name_vi: "Đất trồng cây lâu năm",
+    land_group: "Đất nông nghiệp",
+    color_number: 14,
+    rgb: [255, 210, 160],
+    hex_color: "#FFD2A0",
+    is_buildable: false,
+    is_convertible: true,
+    is_public_acquisition: false,
+    legal_explanation:
+      "Đất trồng cây công nghiệp, cây ăn quả lâu năm. Không xây nhà ở kiên cố trước khi hoàn tất chuyển mục đích sử dụng đất sang ODT/ONT.",
+    reference_clause: "Phụ lục II & V - Thông tư 08/2024/TT-BTNMT",
+  },
+  {
+    land_code: "TMD",
+    name_vi: "Đất thương mại, dịch vụ",
+    land_group: "Đất phi nông nghiệp",
+    color_number: 54,
+    rgb: [255, 170, 160],
+    hex_color: "#FFAAA0",
+    is_buildable: true,
+    is_convertible: true,
+    is_public_acquisition: false,
+    legal_explanation:
+      "Được phép xây dựng cơ sở thương mại, dịch vụ, khách sạn, văn phòng; sử dụng có thời hạn (không hình thành đơn vị ở trừ khi điều chỉnh quy hoạch).",
+    reference_clause: "Phụ lục II & V - Thông tư 08/2024/TT-BTNMT",
+  },
+  {
+    land_code: "SKC",
+    name_vi: "Đất cơ sở sản xuất phi nông nghiệp",
+    land_group: "Đất phi nông nghiệp",
+    color_number: 56,
+    rgb: [250, 170, 160],
+    hex_color: "#FAAAA0",
+    is_buildable: true,
+    is_convertible: true,
+    is_public_acquisition: false,
+    legal_explanation:
+      "Đất xây dựng cơ sở sản xuất công nghiệp, tiểu thủ công nghiệp, kho tàng ngoài KCN. Không được xây dựng nhà ở.",
+    reference_clause: "Phụ lục II & V - Thông tư 08/2024/TT-BTNMT",
+  },
+  {
+    land_code: "SKK",
+    name_vi: "Đất khu công nghiệp",
+    land_group: "Đất phi nông nghiệp",
+    color_number: 55,
+    rgb: [250, 170, 160],
+    hex_color: "#FAAAA0",
+    is_buildable: true,
+    is_convertible: false,
+    is_public_acquisition: false,
+    legal_explanation: "Đất quy hoạch khu công nghiệp tập trung cho thuê theo thời hạn dự án.",
+    reference_clause: "Phụ lục II & V - Thông tư 08/2024/TT-BTNMT",
+  },
+  {
+    land_code: "DGT",
+    name_vi: "Đất công trình giao thông",
+    land_group: "Đất phi nông nghiệp (Công cộng)",
+    color_number: 60,
+    rgb: [255, 170, 50],
+    hex_color: "#FFAA32",
+    is_buildable: false,
+    is_convertible: false,
+    is_public_acquisition: true,
+    legal_explanation:
+      "Đất quy hoạch đường giao thông, nút giao, hành lang lộ giới. Diện tích chồng lấn thuộc diện đất công / thu hồi khi triển khai dự án.",
+    reference_clause: "Phụ lục II & V - Thông tư 08/2024/TT-BTNMT",
+  },
+  {
+    land_code: "DTL",
+    name_vi: "Đất công trình thủy lợi",
+    land_group: "Đất phi nông nghiệp (Công cộng)",
+    color_number: 63,
+    rgb: [170, 255, 255],
+    hex_color: "#AAFFFF",
+    is_buildable: false,
+    is_convertible: false,
+    is_public_acquisition: true,
+    legal_explanation:
+      "Đất kênh mương, đê điều, hồ chứa và hành lang bảo vệ thủy lợi. Không được xây dựng dân dụng, thuộc diện thu hồi công cộng.",
+    reference_clause: "Phụ lục II & V - Thông tư 08/2024/TT-BTNMT",
+  },
+  {
+    land_code: "CQP",
+    name_vi: "Đất quốc phòng",
+    land_group: "Đất phi nông nghiệp",
+    color_number: 52,
+    rgb: [255, 100, 80],
+    hex_color: "#FF6450",
+    is_buildable: false,
+    is_convertible: false,
+    is_public_acquisition: true,
+    legal_explanation:
+      "Đất phục vụ quốc phòng do Bộ Quốc phòng quản lý. Tuyệt đối không cấp sổ đỏ dân sự hoặc chuyển nhượng.",
+    reference_clause: "Phụ lục II & V - Thông tư 08/2024/TT-BTNMT",
+  },
+  {
+    land_code: "CAN",
+    name_vi: "Đất an ninh",
+    land_group: "Đất phi nông nghiệp",
+    color_number: 53,
+    rgb: [255, 80, 70],
+    hex_color: "#FF5046",
+    is_buildable: false,
+    is_convertible: false,
+    is_public_acquisition: true,
+    legal_explanation:
+      "Đất phục vụ an ninh do Bộ Công an quản lý. Tuyệt đối không cấp sổ đỏ dân sự.",
+    reference_clause: "Phụ lục II & V - Thông tư 08/2024/TT-BTNMT",
+  },
+  {
+    land_code: "RSX",
+    name_vi: "Đất rừng sản xuất",
+    land_group: "Đất nông nghiệp",
+    color_number: 21,
+    rgb: [180, 255, 180],
+    hex_color: "#B4FFB4",
+    is_buildable: false,
+    is_convertible: false,
+    is_public_acquisition: false,
+    legal_explanation:
+      "Đất sản xuất lâm nghiệp. Hạn chế nghiêm ngặt việc chuyển đổi mục đích sử dụng sang phi nông nghiệp.",
+    reference_clause: "Phụ lục II & V - Thông tư 08/2024/TT-BTNMT",
+  },
+  {
+    land_code: "RPH",
+    name_vi: "Đất rừng phòng hộ",
+    land_group: "Đất nông nghiệp",
+    color_number: 24,
+    rgb: [190, 255, 30],
+    hex_color: "#BEFF1E",
+    is_buildable: false,
+    is_convertible: false,
+    is_public_acquisition: true,
+    legal_explanation:
+      "Đất rừng bảo vệ nguồn nước, chống xói mòn. Nghiêm cấm xây dựng nhà ở và không được chuyển sang đất ở.",
+    reference_clause: "Phụ lục II & V - Thông tư 08/2024/TT-BTNMT",
+  },
+  {
+    land_code: "RDD",
+    name_vi: "Đất rừng đặc dụng",
+    land_group: "Đất nông nghiệp",
+    color_number: 29,
+    rgb: [110, 255, 100],
+    hex_color: "#6EFF64",
+    is_buildable: false,
+    is_convertible: false,
+    is_public_acquisition: true,
+    legal_explanation:
+      "Đất vườn quốc gia, khu bảo tồn thiên nhiên. Bảo vệ tuyệt đối theo Luật Lâm nghiệp và Luật Đất đai.",
+    reference_clause: "Phụ lục II & V - Thông tư 08/2024/TT-BTNMT",
+  },
+  {
+    land_code: "NTS",
+    name_vi: "Đất nuôi trồng thủy sản",
+    land_group: "Đất nông nghiệp",
+    color_number: 34,
+    rgb: [170, 255, 255],
+    hex_color: "#AAFFFF",
+    is_buildable: false,
+    is_convertible: true,
+    is_public_acquisition: false,
+    legal_explanation:
+      "Đất nuôi trồng thủy sản. Chuyển mục đích sử dụng đất phải căn cứ quy hoạch và kế hoạch sử dụng đất hằng năm.",
+    reference_clause: "Phụ lục II & V - Thông tư 08/2024/TT-BTNMT",
+  },
+  {
+    land_code: "DGD",
+    name_vi: "Đất cơ sở giáo dục và đào tạo",
+    land_group: "Đất phi nông nghiệp (Công cộng)",
+    color_number: 66,
+    rgb: [255, 159, 137],
+    hex_color: "#FF9F89",
+    is_buildable: false,
+    is_convertible: false,
+    is_public_acquisition: true,
+    legal_explanation:
+      "Đất quy hoạch trường học, cơ sở giáo dục. Thửa đất ở chồng lấn thuộc diện thu hồi khi triển khai dự án công ích.",
+    reference_clause: "Phụ lục II & V - Thông tư 08/2024/TT-BTNMT",
+  },
+  {
+    land_code: "DKV",
+    name_vi: "Đất khu vui chơi, công viên cây xanh",
+    land_group: "Đất phi nông nghiệp (Công cộng)",
+    color_number: 69,
+    rgb: [208, 255, 160],
+    hex_color: "#D0FFA0",
+    is_buildable: false,
+    is_convertible: false,
+    is_public_acquisition: true,
+    legal_explanation: "Đất công viên, cây xanh công cộng, sinh hoạt cộng đồng. Không chuyển sang đất ở.",
+    reference_clause: "Phụ lục II & V - Thông tư 08/2024/TT-BTNMT",
+  },
+];
+
+export const LAND_USE_BY_CODE: Record<string, LandUseCodeSpec> = Object.fromEntries(
+  LAND_USE_TT08.map((item) => [item.land_code, item])
+);
+
+export function getLandUseSpec(code: string): LandUseCodeSpec | undefined {
+  const norm = code.trim().toUpperCase();
+  if (norm === "BHK" || norm === "NHK") return LAND_USE_BY_CODE["HNK"];
+  return LAND_USE_BY_CODE[norm];
+}

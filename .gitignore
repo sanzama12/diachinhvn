@@ -1,0 +1,35 @@
+# MongoDB Portable runtime files (binaries, database data, logs)
+mongodb/bin/
+mongodb/data/
+mongodb/log/
+mongodb/_tmp_dl/
+
+# Node.js / Next.js dependencies & build artifacts
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/.vercel/
+*.tsbuildinfo
+
+# Python virtualenvs & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# Environment variables & local SQLite runtime DB
+.env
+.env.local
+.env.*.local
+backend/*.db
+backend/*.sqlite3
+*.log
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

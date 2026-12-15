@@ -1,0 +1,313 @@
+"""GIS, VN-2000 Transformation, Parcel Digitizer, Spatial Overlay & Zoning endpoints."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+
+from diachinh_gis.land_use_tt08 import LAND_USE_TT08
+from diachinh_gis.ocr_parser import (
+    extract_vn2000_from_image_bytes,
+    parse_dxf_polygons,
+    parse_geojson_parcels,
+    parse_vn2000_text_table,
+)
+from diachinh_gis.overlay import compute_parcel_metrics, compute_zoning_overlay
+from diachinh_gis.provinces_34 import detect_province_for_point, get_province_by_code
+from diachinh_gis.spatial_index import latlng_to_h3_cell, latlng_to_quadkey, zoom_tier_spec
+from diachinh_gis.vn2000 import vn2000_to_wgs84, wgs84_to_vn2000
+
+from ...core.security import require_approved_user, require_feature_flag
+from ...db.repository import repo
+from ...schemas.api_models import (
+    ParcelAnalyzeRequest,
+    TextParseRequest,
+    VN2000TransformRequest,
+    WGS84TransformRequest,
+)
+
+router = APIRouter(prefix="/gis", tags=["GIS Engine & VN-2000"])
+
+
+@router.get("/land-use-codes")
+def list_land_use_codes(_user: dict[str, Any] = Depends(require_approved_user)) -> dict[str, Any]:
+    return {
+        "success": True,
+        "data": [spec.to_dict() for spec in LAND_USE_TT08.values()],
+        "meta": {"standard": "Thông tư 08/2024/TT-BTNMT (Phụ lục II & Phụ lục V)"},
+    }
+
+
+@router.post("/vn2000-to-wgs84")
+def convert_vn2000_to_wgs84(
+    payload: VN2000TransformRequest,
+    _user: dict[str, Any] = Depends(require_approved_user),
+) -> dict[str, Any]:
+    try:
+        province = get_province_by_code(payload.province_code)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "PROVINCE_NOT_FOUND", "message": str(exc)})
+
+    meridian = payload.central_meridian_override or province.central_meridian_deg
+    wgs = vn2000_to_wgs84(
+        payload.x_northing,
+        payload.y_easting,
+        central_meridian_deg=meridian,
+        zone_width_deg=payload.zone_width_deg,
+    )
+    return {
+        "success": True,
+        "data": {
+            "wgs84": {"lat": round(wgs.lat, 8), "lng": round(wgs.lng, 8)},
+            "vn2000": {
+                "x_northing": payload.x_northing,
+                "y_easting": payload.y_easting,
+                "central_meridian_deg": meridian,
+                "zone_width_deg": payload.zone_width_deg,
+            },
+            "spatial_index": {
+                "quadkey_l16": latlng_to_quadkey(wgs.lat, wgs.lng, 16),
+                "h3_res9": latlng_to_h3_cell(wgs.lat, wgs.lng, 9),
+            },
+        },
+    }
+
+
+@router.post("/wgs84-to-vn2000")
+def convert_wgs84_to_vn2000(
+    payload: WGS84TransformRequest,
+    _user: dict[str, Any] = Depends(require_approved_user),
+) -> dict[str, Any]:
+    province = (
+        get_province_by_code(payload.province_code)
+        if payload.province_code
+        else detect_province_for_point(payload.lat, payload.lng)
+    )
+    meridian = payload.central_meridian_override or province.central_meridian_deg
+    vn = wgs84_to_vn2000(
+        payload.lat,
+        payload.lng,
+        central_meridian_deg=meridian,
+        zone_width_deg=payload.zone_width_deg,
+    )
+    return {
+        "success": True,
+        "data": {
+            "province_code": province.province_code,
+            "province_name": province.name_vi,
+            "vn2000": {
+                "x_northing": round(vn.x_northing, 3),
+                "y_easting": round(vn.y_easting, 3),
+                "central_meridian_deg": meridian,
+                "zone_width_deg": payload.zone_width_deg,
+            },
+            "spatial_index": {
+                "quadkey_l16": latlng_to_quadkey(payload.lat, payload.lng, 16),
+                "h3_res9": latlng_to_h3_cell(payload.lat, payload.lng, 9),
+            },
+        },
+    }
+
+
+@router.post("/parcel/analyze")
+def analyze_parcel_vn2000(
+    payload: ParcelAnalyzeRequest,
+    user: dict[str, Any] = Depends(require_feature_flag("perm_parcel_vn2000")),
+) -> dict[str, Any]:
+    try:
+        province = get_province_by_code(payload.province_code)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "PROVINCE_NOT_FOUND", "message": str(exc)})
+
+    meridian = payload.central_meridian_override or province.central_meridian_deg
+    vertices_xy = [(v.x_northing, v.y_easting) for v in payload.vertices]
+
+    try:
+        metrics = compute_parcel_metrics(
+            vertices_xy,
+            central_meridian_deg=meridian,
+            zone_width_deg=payload.zone_width_deg,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "INVALID_PARCEL_GEOMETRY", "message": str(exc)})
+
+    lngs = [p[0] for p in metrics.wgs84_ring]
+    lats = [p[1] for p in metrics.wgs84_ring]
+    zoning_candidates = repo.list_zoning_polygons(
+        province_code=province.province_code,
+        bbox=(min(lngs), min(lats), max(lngs), max(lats)),
+    )
+    overlay = compute_zoning_overlay(
+        vertices_xy,
+        zoning_candidates,
+        central_meridian_deg=meridian,
+        zone_width_deg=payload.zone_width_deg,
+    )
+
+    saved_parcel_id: str | None = None
+    if payload.save_to_workspace:
+        saved = repo.save_parcel(
+            {
+                "province_code": province.province_code,
+                "map_sheet_no": payload.map_sheet_no,
+                "parcel_no": payload.parcel_no,
+                "land_code": payload.land_code,
+                "area_sqm": metrics.area_sqm,
+                "perimeter_m": metrics.perimeter_m,
+                "central_meridian_deg": meridian,
+                "vn2000_vertices": [
+                    {"index": i + 1, "x_northing": v.x_northing, "y_easting": v.y_easting}
+                    for i, v in enumerate(payload.vertices)
+                ],
+                "wgs84_ring": [[p[0], p[1]] for p in metrics.wgs84_ring],
+                "centroid_lat": metrics.centroid_wgs84[1],
+                "centroid_lng": metrics.centroid_wgs84[0],
+            },
+            user_id=user["user_id"],
+        )
+        saved_parcel_id = saved["parcel_id"]
+
+    c_lng, c_lat = metrics.centroid_wgs84
+    return {
+        "success": True,
+        "data": {
+            "parcel_id": saved_parcel_id,
+            "province_code": province.province_code,
+            "province_name": province.name_vi,
+            "central_meridian_deg": meridian,
+            "zone_width_deg": payload.zone_width_deg,
+            "geometry": metrics.to_dict(),
+            "spatial_index": {
+                "h3_res10": latlng_to_h3_cell(c_lat, c_lng, 10),
+                "quadkey_l18": latlng_to_quadkey(c_lat, c_lng, 18),
+            },
+            "zoning_overlay": overlay,
+            "no_official_zoning_notice": (
+                None
+                if overlay["has_official_zoning_coverage"]
+                else {
+                    "status": "NO_OFFICIAL_SOURCE",
+                    "message": "Chưa đồng bộ lớp quy hoạch nguồn chính thức tại vị trí thửa đất này.",
+                    "official_portal_url": province.official_portal_url,
+                    "national_portal_url": province.national_portal_url,
+                }
+            ),
+            "disclaimer": (
+                "Tọa độ chuyển đổi chuẩn Helmert 7 tham số (QĐ 05/2007/QĐ-BTNMT). "
+                "Diện tích & kết quả đối chiếu quy hoạch phục vụ tham khảo, cần kiểm chứng hồ sơ gốc tại Văn phòng Đăng ký đất đai."
+            ),
+        },
+    }
+
+
+@router.post("/parcel/parse-text")
+def parse_parcel_text(
+    payload: TextParseRequest,
+    _user: dict[str, Any] = Depends(require_feature_flag("perm_parcel_vn2000")),
+) -> dict[str, Any]:
+    parsed = parse_vn2000_text_table(payload.raw_text)
+    return {"success": True, "data": parsed}
+
+
+@router.post("/parcel/parse-file")
+async def parse_parcel_file(
+    file: UploadFile = File(...),
+    _user: dict[str, Any] = Depends(require_feature_flag("perm_parcel_vn2000")),
+) -> dict[str, Any]:
+    raw_bytes = await file.read()
+    filename = (file.filename or "").lower()
+    text = raw_bytes.decode("utf-8", errors="ignore")
+
+    if filename.endswith(".dxf"):
+        return {"success": True, "data": parse_dxf_polygons(text)}
+    if filename.endswith(".geojson") or filename.endswith(".json"):
+        try:
+            return {"success": True, "data": parse_geojson_parcels(text)}
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"code": "INVALID_GEOJSON", "message": f"Tệp GeoJSON không hợp lệ: {exc}"},
+            )
+    return {"success": True, "data": parse_vn2000_text_table(text)}
+
+
+@router.post("/parcel/ocr")
+async def ocr_parcel_image(
+    file: UploadFile = File(...),
+    ocr_hint_text: str | None = Form(default=None),
+    _user: dict[str, Any] = Depends(require_feature_flag("perm_parcel_vn2000")),
+) -> dict[str, Any]:
+    img_bytes = await file.read()
+    result = extract_vn2000_from_image_bytes(img_bytes, filename=file.filename or "sodo.jpg", ocr_hint_text=ocr_hint_text)
+    return {"success": True, "data": result}
+
+
+@router.get("/zoning")
+def get_zoning_polygons(
+    province_code: str = Query(...),
+    zoom: int = Query(default=13, ge=5, le=22),
+    min_lng: float | None = Query(default=None),
+    min_lat: float | None = Query(default=None),
+    max_lng: float | None = Query(default=None),
+    max_lat: float | None = Query(default=None),
+    _user: dict[str, Any] = Depends(require_feature_flag("perm_planning_map")),
+) -> dict[str, Any]:
+    province = repo.get_province(province_code)
+    if not province:
+        raise HTTPException(status_code=404, detail={"code": "PROVINCE_NOT_FOUND", "message": "Mã tỉnh không tồn tại."})
+
+    bbox = (
+        (min_lng, min_lat, max_lng, max_lat)
+        if None not in (min_lng, min_lat, max_lng, max_lat)
+        else None
+    )
+    zones = repo.list_zoning_polygons(province_code=province["province_code"], bbox=bbox)
+    tier = zoom_tier_spec(zoom)
+    return {
+        "success": True,
+        "data": {
+            "province": province,
+            "zoom_tier": {
+                "zoom": tier.zoom,
+                "tier": tier.tier,
+                "layer_strategy": tier.layer_strategy,
+                "description_vi": tier.description_vi,
+            },
+            "sync_status": "OFFICIAL_SYNCED" if len(zones) > 0 else "UNSYNCED",
+            "zones": zones,
+            "no_official_source_message": (
+                None
+                if len(zones) > 0
+                else "Chưa đồng bộ dữ liệu quy hoạch vector nguồn chính thức tại địa bàn này. Tuyệt đối không tạo vùng quy hoạch giả — vui lòng mở Cổng quy hoạch tỉnh hoặc nạp lớp WMS/GeoJSON chính thức."
+            ),
+        },
+    }
+
+
+@router.get("/viewport-parcels")
+def stream_viewport_parcels(
+    min_lng: float = Query(...),
+    min_lat: float = Query(...),
+    max_lng: float = Query(...),
+    max_lat: float = Query(...),
+    zoom: int = Query(default=16, ge=5, le=22),
+    province_code: str | None = Query(default=None),
+    _user: dict[str, Any] = Depends(require_approved_user),
+) -> dict[str, Any]:
+    tier = zoom_tier_spec(zoom)
+    if zoom < 15:
+        return {
+            "success": True,
+            "data": [],
+            "meta": {
+                "zoom_tier": tier.tier,
+                "message": "Zoom từ cấp 15 trở lên để nạp phân luồng ranh giới thửa đất chi tiết.",
+            },
+        }
+    parcels = repo.list_parcels_in_bbox(min_lng, min_lat, max_lng, max_lat, province_code=province_code)
+    return {
+        "success": True,
+        "data": parcels,
+        "meta": {"zoom_tier": tier.tier, "count": len(parcels)},
+    }

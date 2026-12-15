@@ -1,0 +1,81 @@
+services:
+  postgis:
+    image: postgis/postgis:16-3.4
+    container_name: diachinhvn-postgis
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: diachinhvn_pro
+      POSTGRES_USER: diachinh_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-DiaChinhVN2026!}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgis_data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./database/seed_34_provinces.sql:/docker-entrypoint-initdb.d/02_seed_34_provinces.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U diachinh_admin -d diachinhvn_pro"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: diachinhvn-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: redis-server --maxmemory 512mb --maxmemory-policy allkeys-lru
+
+  martin:
+    image: ghcr.io/maplibre/martin:v0.14.2
+    container_name: diachinhvn-martin
+    restart: unless-stopped
+    depends_on:
+      postgis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://diachinh_admin:${POSTGRES_PASSWORD:-DiaChinhVN2026!}@postgis:5432/diachinhvn_pro
+    ports:
+      - "3001:3000"
+    volumes:
+      - ./gis-engine/martin/config.yaml:/config/config.yaml:ro
+    command: ["--config", "/config/config.yaml"]
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: diachinhvn-backend
+    restart: unless-stopped
+    depends_on:
+      postgis:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql://diachinh_admin:${POSTGRES_PASSWORD:-DiaChinhVN2026!}@postgis:5432/diachinhvn_pro
+      REDIS_URL: redis://redis:6379/0
+      MARTIN_PUBLIC_URL: http://localhost:3001
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-this-in-production-diachinhvn-pro-2026}
+      CORS_ORIGINS: http://localhost:3000
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: diachinhvn-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
+      NEXT_PUBLIC_MARTIN_URL: http://localhost:3001
+      NEXT_PUBLIC_GOOGLE_MAPS_TILE_KEY: ${NEXT_PUBLIC_GOOGLE_MAPS_TILE_KEY:-}
+    ports:
+      - "3000:3000"
+
+volumes:
+  postgis_data:

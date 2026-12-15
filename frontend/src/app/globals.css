@@ -1,0 +1,130 @@
+@import "tailwindcss";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+/* ============================================================================
+   DiaChinhVN Pro — Light Cabin Blue Design Tokens (WCAG AA >= 4.5:1)
+   ============================================================================ */
+:root {
+  /* Light Cabin Blue Palette */
+  --cabin-primary: #5BA4CF;
+  --cabin-hover: #3D8BBE;
+  --cabin-soft: #EBF5FB;
+  --cabin-surface-soft: #F4F9FD;
+  --cabin-deep: #1B4965;
+
+  /* Neutral Surfaces & Borders */
+  --surface-main: #FFFFFF;
+  --surface-subtle: #F8FBFE;
+  --border-cabin: #D4E6F1;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+
+  /* Semantic Heat Index (0-100) */
+  --heat-cold: #60A5FA;
+  --heat-stable: #34D399;
+  --heat-warming: #FBBF24;
+  --heat-hot: #F87171;
+
+  /* Legal Readiness (Luật Đất đai 2024) */
+  --legal-green: #10B981;
+  --legal-amber: #F59E0B;
+  --legal-red: #EF4444;
+}
+
+@theme inline {
+  --color-cabin-primary: var(--cabin-primary);
+  --color-cabin-hover: var(--cabin-hover);
+  --color-cabin-soft: var(--cabin-soft);
+  --color-cabin-surface: var(--cabin-surface-soft);
+  --color-cabin-deep: var(--cabin-deep);
+  --color-cabin-border: var(--border-cabin);
+  --color-surface-main: var(--surface-main);
+  --color-surface-subtle: var(--surface-subtle);
+  --font-sans: "Be Vietnam Pro", "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+html,
+body {
+  background-color: var(--surface-main);
+  color: var(--text-primary);
+  font-family: "Be Vietnam Pro", "Inter", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Native App Shell locking */
+.app-shell-root {
+  height: 100dvh;
+  width: 100vw;
+  overflow: hidden;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Mandatory tabular-nums for all prices, coordinates, areas, percentages */
+.tabular-data {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* Accessible focus ring in Light Cabin Blue */
+*:focus-visible {
+  outline: 2px solid var(--cabin-primary);
+  outline-offset: 2px;
+}
+
+/* Shimmer loading skeleton */
+@keyframes cabinShimmer {
+  0% {
+    background-position: -400px 0;
+  }
+  100% {
+    background-position: 400px 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, #EBF5FB 25%, #F8FBFE 50%, #EBF5FB 75%);
+  background-size: 800px 100%;
+  animation: cabinShimmer 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer {
+    animation: none;
+  }
+}
+
+/* Subtle custom scrollbars for drawers and tables */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #F4F9FD;
+}
+::-webkit-scrollbar-thumb {
+  background: #B9D6E8;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #5BA4CF;
+}
+
+/* MapLibre UI overrides to match Light Cabin Blue */
+.maplibregl-ctrl-attrib {
+  font-size: 10px !important;
+  background: rgba(255, 255, 255, 0.84) !important;
+  color: #475569 !important;
+  border-radius: 6px 0 0 0 !important;
+}
+.maplibregl-ctrl-group {
+  border: 1px solid #D4E6F1 !important;
+  box-shadow: 0 2px 8px rgba(27, 73, 101, 0.08) !important;
+  border-radius: 10px !important;
+  overflow: hidden;
+}
+.maplibregl-ctrl-group button {
+  width: 36px !important;
+  height: 36px !important;
+}
