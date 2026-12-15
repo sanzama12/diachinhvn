@@ -80,7 +80,7 @@ def _polyline_length_m(coords_lnglat: list[tuple[float, float]]) -> float:
 async def _query_overpass(ql_query: str) -> dict[str, Any] | None:
     headers = {
         "User-Agent": "DiaChinhVN-Pro/1.0 (https://github.com/sanzama12/diachinhvn)",
-        "Accept": "application/json",
+        "Accept": "*/*",
     }
     async with httpx.AsyncClient(timeout=12.0) as client:
         for url in OVERPASS_ENDPOINTS:
@@ -151,17 +151,17 @@ async def explore_micro_area(
     if hit and cached is not None:
         return {**cached, "cache": "HIT"}
 
-    # Build lightweight Overpass QL query (real roads + optional building footprints)
-    building_clause = f'way["building"](around:{min(radius, 350)},{lat:.6f},{lng:.6f});' if include_footprints else ""
-    ql = f"""
-    [out:json][timeout:14];
-    (
-      way["highway"]["name"](around:{radius},{lat:.6f},{lng:.6f});
-      way["highway"~"^(service|living_street|residential)$"][!"name"](around:{min(radius, 280)},{lat:.6f},{lng:.6f});
-      {building_clause}
-    );
-    out geom qt 260;
-    """.strip()
+    # Build clean, fast Overpass QL query (real named roads + alleys + optional building/lot footprints)
+    building_clause = f"way[building](around:{min(radius, 320)},{lat:.6f},{lng:.6f});" if include_footprints else ""
+    alley_radius = min(radius, 240)
+    ql = (
+        "[out:json][timeout:12];("
+        f"way[highway][name](around:{radius},{lat:.6f},{lng:.6f});"
+        f"way[highway=service](around:{alley_radius},{lat:.6f},{lng:.6f});"
+        f"way[highway=living_street](around:{alley_radius},{lat:.6f},{lng:.6f});"
+        f"{building_clause}"
+        ");out geom qt 240;"
+    )
 
     raw = await _query_overpass(ql)
     province_prices = repo.list_state_prices(province_code=province.province_code)
