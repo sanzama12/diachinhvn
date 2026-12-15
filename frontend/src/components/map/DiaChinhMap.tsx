@@ -61,6 +61,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     showHeatmapLayer,
     customOverlays,
     activeParcel,
+    locatedLocality,
     measureMode,
     measurePoints,
     addMeasurePoint,
@@ -333,7 +334,49 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
       );
     }
 
-    // 4. Interactive Ruler / Area Measurement Layer
+    // 4. Selected Locality Beacon (District / Ward / Street Fly-To Marker)
+    if (locatedLocality) {
+      layers.push(
+        new ScatterplotLayer({
+          id: "located-locality-ring",
+          data: [locatedLocality],
+          getPosition: (d) => [d.lng, d.lat],
+          getFillColor: [91, 164, 207, 70],
+          getLineColor: [27, 73, 101, 255],
+          lineWidthMinPixels: 2.5,
+          stroked: true,
+          getRadius: 14,
+          radiusUnits: "pixels",
+        }),
+        new ScatterplotLayer({
+          id: "located-locality-dot",
+          data: [locatedLocality],
+          getPosition: (d) => [d.lng, d.lat],
+          getFillColor: [27, 73, 101, 255],
+          getLineColor: [255, 255, 255, 255],
+          lineWidthMinPixels: 2,
+          stroked: true,
+          getRadius: 5,
+          radiusUnits: "pixels",
+        }),
+        new TextLayer({
+          id: "located-locality-label",
+          data: [locatedLocality],
+          getPosition: (d) => [d.lng, d.lat],
+          getText: (d) => d.queryLabel,
+          getPixelOffset: [0, -24],
+          getSize: 12,
+          getColor: [27, 73, 101, 255],
+          background: true,
+          getBackgroundColor: [255, 255, 255, 240],
+          backgroundPadding: [6, 3],
+          fontFamily: "Be Vietnam Pro, sans-serif",
+          fontWeight: 700,
+        })
+      );
+    }
+
+    // 5. Interactive Ruler / Area Measurement Layer
     if (measurePoints.length > 0) {
       if (measureMode === "area" && measurePoints.length >= 3) {
         layers.push(
@@ -381,6 +424,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     showParcelLayer,
     showHeatmapLayer,
     activeParcel,
+    locatedLocality,
     measureMode,
     measurePoints,
     canSeePlanning,

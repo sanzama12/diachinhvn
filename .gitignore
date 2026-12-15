@@ -25,6 +25,8 @@ venv/
 .env.local
 .env.*.local
 backend/*.db
+backend/*.db-shm
+backend/*.db-wal
 backend/*.sqlite3
 *.log
 

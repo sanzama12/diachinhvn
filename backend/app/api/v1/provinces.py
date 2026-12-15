@@ -1,4 +1,4 @@
-"""Provinces (34 NQ 202/2025/QH15) & Official Data Source Registry endpoints."""
+"""Provinces (34 NQ 202/2025/QH15), Cascading District/Ward Suggestions & Geocoding endpoints."""
 
 from __future__ import annotations
 
@@ -9,6 +9,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from ...core.cache import spatial_cache
 from ...core.security import require_approved_user
 from ...db.repository import repo
+from ...services.admin_divisions_service import (
+    fetch_district_wards,
+    fetch_province_divisions,
+    locate_locality_in_province,
+)
 
 router = APIRouter(prefix="/provinces", tags=["34 Provinces & Administrative Tree"])
 
@@ -31,6 +36,16 @@ def list_provinces(
     }
 
 
+@router.get("/districts/{district_code}/wards")
+async def list_wards_in_district(
+    district_code: int,
+    q: str | None = Query(default=None, description="Lọc nhanh tên Xã / Phường / Thị trấn (không dấu)"),
+    _user: dict[str, Any] = Depends(require_approved_user),
+) -> dict[str, Any]:
+    data = await fetch_district_wards(district_code, query=q)
+    return {"success": True, "data": data}
+
+
 @router.get("/{province_code}")
 def get_province_detail(
     province_code: str,
@@ -50,3 +65,29 @@ def get_province_detail(
             "official_sources": sources,
         },
     }
+
+
+@router.get("/{province_code}/divisions")
+async def get_province_divisions(
+    province_code: str,
+    q: str | None = Query(default=None, description="Lọc nhanh Xã/Phường mới hoặc Quận/Huyện cũ (hỗ trợ không dấu)"),
+    _user: dict[str, Any] = Depends(require_approved_user),
+) -> dict[str, Any]:
+    try:
+        data = await fetch_province_divisions(province_code, query=q)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "PROVINCE_NOT_FOUND", "message": str(exc)})
+    return {"success": True, "data": data}
+
+
+@router.get("/{province_code}/locate")
+async def locate_place_in_province(
+    province_code: str,
+    q: str = Query(..., min_length=2, description="Tên Xã/Phường, Quận/Huyện hoặc tên đường trong tỉnh"),
+    _user: dict[str, Any] = Depends(require_approved_user),
+) -> dict[str, Any]:
+    try:
+        data = await locate_locality_in_province(province_code, q)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "PROVINCE_NOT_FOUND", "message": str(exc)})
+    return {"success": True, "data": data}

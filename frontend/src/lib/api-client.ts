@@ -16,10 +16,13 @@ import type {
   AnalyzedParcelResult,
   AuditLogEntry,
   DataSourceRecord,
+  DistrictWardsResponse,
   FeatureFlags,
   HeatIndexMetricRecord,
   LegalPrescreenResult,
+  LocatedLocalityResult,
   ParcelVertexVN2000,
+  ProvinceDivisionsResponse,
   ProvinceRecord,
   StateLandPriceRecord,
   UserProfile,
@@ -1051,5 +1054,21 @@ export const diachinhApi = {
       if (err instanceof ApiError) throw err;
       return localAuditLogs;
     }
+  },
+
+  async getProvinceDivisions(provinceCode: string, q?: string): Promise<ProvinceDivisionsResponse> {
+    const qs = q && q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+    return apiFetch<ProvinceDivisionsResponse>(`/provinces/${encodeURIComponent(provinceCode)}/divisions${qs}`);
+  },
+
+  async getDistrictWards(districtCode: number, q?: string): Promise<DistrictWardsResponse> {
+    const qs = q && q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+    return apiFetch<DistrictWardsResponse>(`/provinces/districts/${districtCode}/wards${qs}`);
+  },
+
+  async locateInProvince(provinceCode: string, q: string): Promise<LocatedLocalityResult> {
+    return apiFetch<LocatedLocalityResult>(
+      `/provinces/${encodeURIComponent(provinceCode)}/locate?q=${encodeURIComponent(q)}`
+    );
   },
 };

@@ -265,3 +265,64 @@ export interface AuditLogEntry {
   payload: Record<string, unknown>;
   created_at: string;
 }
+
+export interface AdminWardItem {
+  code: number;
+  name: string;
+  division_type: string;
+  codename: string;
+}
+
+export interface LegacyDistrictItem {
+  code: number;
+  name: string;
+  division_type: string;
+  codename: string;
+  legacy_province_code: number;
+  legacy_province_name: string;
+}
+
+export interface ProvinceDivisionsResponse {
+  province_code: string;
+  gso_v2_code: number;
+  new_wards: AdminWardItem[];
+  legacy_districts: LegacyDistrictItem[];
+  counts: {
+    new_wards_total: number;
+    new_wards_matched: number;
+    legacy_districts_total: number;
+    legacy_districts_matched: number;
+  };
+  source_agency: string;
+  official_url: string;
+  is_live_synced: boolean;
+}
+
+export interface DistrictWardsResponse {
+  district_code: number;
+  district_name: string;
+  wards: AdminWardItem[];
+  total: number;
+  source_agency: string;
+  is_live_synced: boolean;
+}
+
+export interface LocatedLocalityResult {
+  found: boolean;
+  display_name: string;
+  place_type: string;
+  lat: number;
+  lng: number;
+  bbox: [number, number, number, number] | null;
+  recommended_zoom: number;
+  vn2000: {
+    x_northing: number;
+    y_easting: number;
+    central_meridian_deg: number;
+  };
+  spatial_index: {
+    quadkey_l16: string;
+    h3_res8: string;
+  };
+  source: string;
+}

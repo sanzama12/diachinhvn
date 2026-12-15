@@ -8,6 +8,7 @@ import type {
   BasemapMode,
   CustomOverlayLayer,
   LandUseCodeSpec,
+  LocatedLocalityResult,
   ProvinceRecord,
   WorkspaceTab,
 } from "@/types/domain";
@@ -31,6 +32,15 @@ interface MapWorkspaceState {
   selectedProvinceCode: string;
   selectedProvince: ProvinceRecord;
   selectProvince: (code: string) => void;
+
+  selectedDistrict: { code: number; name: string; legacyProvinceName: string } | null;
+  setSelectedDistrict: (d: { code: number; name: string; legacyProvinceName: string } | null) => void;
+
+  selectedWardName: string | null;
+  setSelectedWardName: (name: string | null) => void;
+
+  locatedLocality: (LocatedLocalityResult & { queryLabel: string }) | null;
+  setLocatedLocality: (loc: (LocatedLocalityResult & { queryLabel: string }) | null) => void;
 
   basemapMode: BasemapMode;
   setBasemapMode: (mode: BasemapMode) => void;
@@ -86,9 +96,33 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
     set({
       selectedProvinceCode: prov.province_code,
       selectedProvince: prov,
+      selectedDistrict: null,
+      selectedWardName: null,
+      locatedLocality: null,
       flyToTarget: { lng: prov.centroid_lng, lat: prov.centroid_lat, zoom: 12, nonce: Date.now() },
     });
   },
+
+  selectedDistrict: null,
+  setSelectedDistrict: (selectedDistrict) => set({ selectedDistrict, selectedWardName: null }),
+
+  selectedWardName: null,
+  setSelectedWardName: (selectedWardName) => set({ selectedWardName }),
+
+  locatedLocality: null,
+  setLocatedLocality: (locatedLocality) =>
+    set((state) => ({
+      locatedLocality,
+      inspectorOpen: locatedLocality ? true : state.inspectorOpen,
+      flyToTarget: locatedLocality
+        ? {
+            lng: locatedLocality.lng,
+            lat: locatedLocality.lat,
+            zoom: locatedLocality.recommended_zoom,
+            nonce: Date.now(),
+          }
+        : state.flyToTarget,
+    })),
 
   basemapMode: "hybrid",
   setBasemapMode: (basemapMode) => set({ basemapMode }),

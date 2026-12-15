@@ -1,12 +1,16 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
+  ChevronDown,
   Flame,
   Globe2,
   Layers,
+  Loader2,
   Lock,
   Map as MapIcon,
+  MapPin,
   Plus,
   Ruler,
   Search,
@@ -16,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 
+import { diachinhApi } from "@/lib/api-client";
 import { PROVINCES_34, formatMeridianDMS } from "@/lib/provinces-34";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useMapStore } from "@/store/useMapStore";
@@ -26,6 +31,11 @@ export function FloatingMapControls() {
   const {
     selectedProvince,
     selectProvince,
+    selectedDistrict,
+    setSelectedDistrict,
+    selectedWardName,
+    setSelectedWardName,
+    setLocatedLocality,
     basemapMode,
     setBasemapMode,
     showPlanningLayer,
@@ -48,8 +58,33 @@ export function FloatingMapControls() {
 
   const [query, setQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
+  const [divisionPickerOpen, setDivisionPickerOpen] = useState(false);
+  const [locatingBusy, setLocatingBusy] = useState(false);
   const [layerPanelOpen, setLayerPanelOpen] = useState(false);
   const [wmsModalOpen, setWmsModalOpen] = useState(false);
+
+  const { data: divisions } = useQuery({
+    queryKey: ["province-divisions", selectedProvince.province_code],
+    queryFn: () => diachinhApi.getProvinceDivisions(selectedProvince.province_code),
+    staleTime: 1000 * 60 * 60,
+  });
+
+  const { data: districtWards, isLoading: loadingWards } = useQuery({
+    queryKey: ["district-wards", selectedDistrict?.code],
+    queryFn: () => diachinhApi.getDistrictWards(selectedDistrict!.code),
+    enabled: Boolean(selectedDistrict?.code),
+    staleTime: 1000 * 60 * 60,
+  });
+
+  async function jumpToPlace(placeQuery: string, label: string) {
+    setLocatingBusy(true);
+    try {
+      const res = await diachinhApi.locateInProvince(selectedProvince.province_code, placeQuery);
+      setLocatedLocality({ ...res, queryLabel: label });
+    } finally {
+      setLocatingBusy(false);
+    }
+  }
 
   // WMS/XYZ form fields
   const [wmsName, setWmsName] = useState("");
@@ -185,8 +220,100 @@ export function FloatingMapControls() {
           )}
         </div>
 
-        {/* Floating Map Tools (Layers, Measure Distance, Measure Area) */}
-        <div className="flex items-center gap-1.5 pointer-events-auto">
+        {/* Floating Map Tools (Quick District/Ward Picker, Layers, Measure Distance, Measure Area) */}
+        <div className="relative flex items-center gap-1.5 pointer-events-auto">
+          <button
+            type="button"
+            onClick={() => setDivisionPickerOpen((v) => !v)}
+            className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 backdrop-blur-md transition-colors cursor-pointer max-w-[210px] ${
+              divisionPickerOpen
+                ? "bg-[#5BA4CF] border-[#3D8BBE] text-white"
+                : "bg-white/95 border-[#D4E6F1] text-[#1B4965] hover:bg-[#EBF5FB]"
+            }`}
+          >
+            {locatingBusy ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <MapPin className="w-4 h-4 shrink-0" />}
+            <span className="truncate">
+              {selectedWardName || selectedDistrict?.name || `Huyện / Xã (${selectedProvince.short_name})`}
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+          </button>
+
+          {divisionPickerOpen && (
+            <div className="absolute top-[50px] left-0 w-[300px] sm:w-[340px] rounded-2xl bg-white/98 backdrop-blur-md border border-[#D4E6F1] shadow-xl p-3.5 space-y-2.5 z-40">
+              <div className="flex items-center justify-between text-xs font-bold text-[#1B4965]">
+                <span>Gợi ý Huyện &amp; Xã · {selectedProvince.short_name}</span>
+                <button
+                  type="button"
+                  onClick={() => setDivisionPickerOpen(false)}
+                  className="p-1 rounded hover:bg-[#EBF5FB] text-[#475569] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div>
+                <label className="block text-[10.5px] font-semibold text-[#475569] mb-1">
+                  1. Chọn Quận / Huyện / Thị xã ({divisions?.counts.legacy_districts_total ?? 0})
+                </label>
+                <select
+                  value={selectedDistrict ? String(selectedDistrict.code) : ""}
+                  onChange={(e) => {
+                    const code = Number(e.target.value);
+                    const found = divisions?.legacy_districts.find((d) => d.code === code);
+                    if (!found) {
+                      setSelectedDistrict(null);
+                      return;
+                    }
+                    setSelectedDistrict({
+                      code: found.code,
+                      name: found.name,
+                      legacyProvinceName: found.legacy_province_name,
+                    });
+                    jumpToPlace(`${found.name}, ${found.legacy_province_name}`, `${found.name} (${found.legacy_province_name})`);
+                  }}
+                  className="w-full min-h-[38px] px-2.5 rounded-xl border border-[#D4E6F1] bg-[#F8FBFE] text-xs"
+                >
+                  <option value="">-- Chọn Quận / Huyện gợi ý --</option>
+                  {(divisions?.legacy_districts || []).map((d) => (
+                    <option key={d.code} value={d.code}>
+                      {d.name} {selectedProvince.is_merged ? `(${d.legacy_province_name})` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10.5px] font-semibold text-[#475569] mb-1">
+                  2. Chọn Xã / Phường ({selectedDistrict ? districtWards?.total ?? "..." : divisions?.counts.new_wards_total ?? 0})
+                </label>
+                <select
+                  disabled={Boolean(selectedDistrict) && loadingWards}
+                  value={selectedWardName || ""}
+                  onChange={(e) => {
+                    const wName = e.target.value;
+                    if (!wName) return;
+                    setSelectedWardName(wName);
+                    const qStr = selectedDistrict
+                      ? `${wName}, ${selectedDistrict.name}, ${selectedDistrict.legacyProvinceName}`
+                      : wName;
+                    jumpToPlace(qStr, `${wName}${selectedDistrict ? ` · ${selectedDistrict.name}` : ""}`);
+                    setDivisionPickerOpen(false);
+                  }}
+                  className="w-full min-h-[38px] px-2.5 rounded-xl border border-[#D4E6F1] bg-[#F8FBFE] text-xs"
+                >
+                  <option value="">
+                    {selectedDistrict
+                      ? `-- Chọn Xã/Phường trong ${selectedDistrict.name} --`
+                      : `-- Hoặc chọn thẳng Xã/Phường mới (2025) --`}
+                  </option>
+                  {(selectedDistrict ? districtWards?.wards || [] : divisions?.new_wards || []).map((w) => (
+                    <option key={w.code} value={w.name}>
+                      {w.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
           <button
             type="button"
             onClick={() => setLayerPanelOpen((v) => !v)}

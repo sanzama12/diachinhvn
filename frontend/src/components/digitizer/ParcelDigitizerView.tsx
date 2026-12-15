@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Camera,
   CheckCircle2,
@@ -80,6 +81,21 @@ export function ParcelDigitizerView() {
 
   const [provinceCode, setProvinceCode] = useState(selectedProvinceCode);
   const province = getProvinceByCode(provinceCode);
+  const [districtCode, setDistrictCode] = useState<number | null>(null);
+  const [wardName, setWardName] = useState("");
+
+  const { data: divisions } = useQuery({
+    queryKey: ["province-divisions", provinceCode],
+    queryFn: () => diachinhApi.getProvinceDivisions(provinceCode),
+    staleTime: 1000 * 60 * 60,
+  });
+
+  const { data: districtWards } = useQuery({
+    queryKey: ["district-wards", districtCode],
+    queryFn: () => diachinhApi.getDistrictWards(districtCode!),
+    enabled: Boolean(districtCode),
+    staleTime: 1000 * 60 * 60,
+  });
 
   const [meridianOverride, setMeridianOverride] = useState<string>(String(province.central_meridian_deg));
   const [zoneWidth, setZoneWidth] = useState<3 | 6>(3);
@@ -109,6 +125,8 @@ export function ParcelDigitizerView() {
   function handleProvinceChange(nextCode: string) {
     const nextProv = getProvinceByCode(nextCode);
     setProvinceCode(nextCode);
+    setDistrictCode(null);
+    setWardName("");
     setMeridianOverride(String(nextProv.central_meridian_deg));
   }
 
@@ -277,6 +295,47 @@ export function ParcelDigitizerView() {
                 {province.legacy_meridians.map((opt) => (
                   <option key={`${opt.label}-${opt.meridian_deg}`} value={String(opt.meridian_deg)}>
                     {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Cascading District & Ward Suggestions for Selected Province */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-[#1B4965] mb-1">
+                Quận / Huyện gợi ý ({divisions?.counts.legacy_districts_total ?? 0})
+              </label>
+              <select
+                value={districtCode ? String(districtCode) : ""}
+                onChange={(e) => {
+                  setDistrictCode(e.target.value ? Number(e.target.value) : null);
+                  setWardName("");
+                }}
+                className="w-full min-h-[40px] px-3 rounded-xl border border-[#D4E6F1] bg-[#F8FBFE] text-xs"
+              >
+                <option value="">-- Chọn Quận / Huyện --</option>
+                {(divisions?.legacy_districts || []).map((d) => (
+                  <option key={d.code} value={d.code}>
+                    {d.name} {province.is_merged ? `(${d.legacy_province_name})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#1B4965] mb-1">
+                Xã / Phường gợi ý ({districtCode ? districtWards?.total ?? "..." : divisions?.counts.new_wards_total ?? 0})
+              </label>
+              <select
+                value={wardName}
+                onChange={(e) => setWardName(e.target.value)}
+                className="w-full min-h-[40px] px-3 rounded-xl border border-[#D4E6F1] bg-[#F8FBFE] text-xs"
+              >
+                <option value="">-- Chọn Xã / Phường --</option>
+                {(districtCode ? districtWards?.wards || [] : divisions?.new_wards || []).map((w) => (
+                  <option key={w.code} value={w.name}>
+                    {w.name}
                   </option>
                 ))}
               </select>

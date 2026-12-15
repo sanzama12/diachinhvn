@@ -39,8 +39,24 @@ export function LandPriceHeatView() {
 
   const [subTab, setSubTab] = useState<"prices" | "heat">("prices");
   const [provinceFilter, setProvinceFilter] = useState<string>("ALL");
+  const [districtCodeFilter, setDistrictCodeFilter] = useState<number | null>(null);
+  const [wardNameFilter, setWardNameFilter] = useState<string>("");
   const [landFilter, setLandFilter] = useState<string>("ALL");
   const [searchText, setSearchText] = useState("");
+
+  const { data: divisions } = useQuery({
+    queryKey: ["province-divisions", provinceFilter],
+    queryFn: () => diachinhApi.getProvinceDivisions(provinceFilter),
+    enabled: provinceFilter !== "ALL",
+    staleTime: 1000 * 60 * 60,
+  });
+
+  const { data: districtWards } = useQuery({
+    queryKey: ["district-wards", districtCodeFilter],
+    queryFn: () => diachinhApi.getDistrictWards(districtCodeFilter!),
+    enabled: Boolean(districtCodeFilter),
+    staleTime: 1000 * 60 * 60,
+  });
 
   const canPrice = hasPermission("perm_state_price");
   const canHeat = hasPermission("perm_heat_index");
@@ -48,13 +64,15 @@ export function LandPriceHeatView() {
   const activeProvinceObj =
     provinceFilter !== "ALL" ? getProvinceByCode(provinceFilter) : getProvinceByCode(selectedProvinceCode);
 
+  const effectiveSearch = (searchText.trim() || wardNameFilter.replace(/^(Phường|Xã|Thị trấn)\s+/i, "").trim()) || undefined;
+
   const { data: priceData, isLoading: loadingPrices } = useQuery({
-    queryKey: ["state-prices", provinceFilter, landFilter, searchText],
+    queryKey: ["state-prices", provinceFilter, landFilter, effectiveSearch],
     queryFn: () =>
       diachinhApi.listStatePrices({
         province_code: provinceFilter === "ALL" ? undefined : provinceFilter,
         land_code: landFilter === "ALL" ? undefined : landFilter,
-        q: searchText.trim() || undefined,
+        q: effectiveSearch,
       }),
     enabled: canPrice && subTab === "prices",
   });
@@ -113,21 +131,66 @@ export function LandPriceHeatView() {
         </div>
       </div>
 
-      {/* Filter Bar (34 Provinces + Land Code + Street Search) */}
-      <div className="rounded-2xl border border-[#D4E6F1] bg-white p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+      {/* Filter Bar (34 Provinces -> Cascading Districts & Wards + Land Code + Street Search) */}
+      <div className="rounded-2xl border border-[#D4E6F1] bg-white p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         <div>
           <label className="block text-[11px] font-semibold text-[#475569] mb-1">
-            Lọc theo 34 Tỉnh / Thành phố
+            1. Chọn 34 Tỉnh / Thành phố
           </label>
           <select
             value={provinceFilter}
-            onChange={(e) => setProvinceFilter(e.target.value)}
+            onChange={(e) => {
+              setProvinceFilter(e.target.value);
+              setDistrictCodeFilter(null);
+              setWardNameFilter("");
+            }}
             className="w-full min-h-[42px] px-3 rounded-xl border border-[#D4E6F1] bg-[#F8FBFE] text-xs font-medium text-[#0F172A]"
           >
-            <option value="ALL">Tất cả 34 Tỉnh/TP (hiển thị bản ghi đã đồng bộ)</option>
+            <option value="ALL">Tất cả 34 Tỉnh/TP (đã đồng bộ)</option>
             {PROVINCES_34.map((p) => (
               <option key={p.province_code} value={p.province_code}>
-                {p.name_vi} {p.price_sync_status === "OFFICIAL_SYNCED" ? "✓ Đã đồng bộ QĐ" : "· Chưa đồng bộ"}
+                {p.name_vi} {p.price_sync_status === "OFFICIAL_SYNCED" ? "✓" : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-semibold text-[#475569] mb-1">
+            2. Gợi ý Quận / Huyện ({divisions?.counts.legacy_districts_total ?? 0})
+          </label>
+          <select
+            disabled={provinceFilter === "ALL"}
+            value={districtCodeFilter ? String(districtCodeFilter) : ""}
+            onChange={(e) => {
+              setDistrictCodeFilter(e.target.value ? Number(e.target.value) : null);
+              setWardNameFilter("");
+            }}
+            className="w-full min-h-[42px] px-3 rounded-xl border border-[#D4E6F1] bg-[#F8FBFE] disabled:opacity-50 text-xs"
+          >
+            <option value="">{provinceFilter === "ALL" ? "Chọn tỉnh để gợi ý huyện..." : "Tất cả Quận / Huyện"}</option>
+            {(divisions?.legacy_districts || []).map((d) => (
+              <option key={d.code} value={d.code}>
+                {d.name} ({d.legacy_province_name})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-semibold text-[#475569] mb-1">
+            3. Gợi ý Xã / Phường ({districtCodeFilter ? districtWards?.total ?? "..." : divisions?.counts.new_wards_total ?? 0})
+          </label>
+          <select
+            disabled={provinceFilter === "ALL"}
+            value={wardNameFilter}
+            onChange={(e) => setWardNameFilter(e.target.value)}
+            className="w-full min-h-[42px] px-3 rounded-xl border border-[#D4E6F1] bg-[#F8FBFE] disabled:opacity-50 text-xs"
+          >
+            <option value="">{provinceFilter === "ALL" ? "Chọn tỉnh để gợi ý xã..." : "Tất cả Xã / Phường"}</option>
+            {(districtCodeFilter ? districtWards?.wards || [] : divisions?.new_wards || []).map((w) => (
+              <option key={w.code} value={w.name}>
+                {w.name}
               </option>
             ))}
           </select>

@@ -11,6 +11,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 
+import { AdminDivisionsNavigator } from "@/components/map/AdminDivisionsNavigator";
 import {
   DisclaimerBanner,
   LockedFeatureCard,
@@ -81,6 +82,9 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
           </div>
         </div>
       </div>
+
+      {/* Live Cascading District / Ward / Street Suggestions for Selected Province */}
+      <AdminDivisionsNavigator />
 
       {/* Active Digitized Parcel Section */}
       {activeParcel && (
