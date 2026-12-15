@@ -12,6 +12,7 @@ Implements Enterprise GIS Algorithms:
 
 from __future__ import annotations
 
+import asyncio
 import math
 from typing import Any
 
@@ -78,58 +79,103 @@ def _polyline_length_m(coords_lnglat: list[tuple[float, float]]) -> float:
     return total
 
 
-async def _fetch_osm_micro_elements(lat: float, lng: float, radius_m: int) -> dict[str, Any] | None:
-    """
-    Primary: Official OpenStreetMap v0.6 REST Map API (`api.openstreetmap.org/api/0.6/map.json`)
-    which is rock-solid, returns real named streets, alleys (kiệt/ngõ/hẻm) & building footprints in ~1s.
-    Hydrates way node IDs into inline `geometry: [{lat, lon}, ...]` matching Overpass shape.
-    """
-    headers = {
-        "User-Agent": "DiaChinhVN-Pro/1.0 (+https://github.com/sanzama12/diachinhvn)",
-        "Accept": "application/json",
-    }
-    # Clamp radius for OSM v0.6 map endpoint (max ~450m half-span => ~900m x 900m area)
-    eff_r = max(150, min(420, radius_m))
-    d_lat = eff_r / 111_320.0
-    d_lng = eff_r / (111_320.0 * max(0.2, math.cos(math.radians(lat))))
-    bbox_str = f"{lng - d_lng:.6f},{lat - d_lat:.6f},{lng + d_lng:.6f},{lat + d_lat:.6f}"
+_INFLIGHT_OSM_RAW: dict[str, asyncio.Task[dict[str, Any] | None]] = {}
 
-    async with httpx.AsyncClient(timeout=14.0) as client:
+
+async def fetch_osm_map_raw_cached(lat: float, lng: float, radius_m: int) -> dict[str, Any] | None:
+    """
+    Shared 15-minute RAM-cached + in-flight-deduplicated OpenStreetMap v0.6 REST Map fetcher.
+    Allows `viewport-zones` and `micro-explore` running simultaneously on the same map viewport
+    to share a SINGLE upstream OSM HTTP call (zero duplicate requests, zero 429 rate-limits).
+    """
+    eff_r = max(150, min(460, int(radius_m)))
+    gx = round(lng * 700) / 700.0
+    gy = round(lat * 700) / 700.0
+    cache_key = f"osm_raw:v1:{gy:.4f}:{gx:.4f}:{eff_r}"
+
+    cached, hit = spatial_cache.get_or_compute(cache_key, 900, lambda: None)
+    if hit and isinstance(cached, dict):
+        return cached
+
+    existing = _INFLIGHT_OSM_RAW.get(cache_key)
+    if existing is not None and not existing.done():
+        return await existing
+
+    async def _do_fetch() -> dict[str, Any] | None:
+        headers = {
+            "User-Agent": "DiaChinhVN-Pro/2.0 (+https://github.com/sanzama12/diachinhvn)",
+            "Accept": "application/json",
+        }
+        d_lat = eff_r / 111_320.0
+        d_lng = eff_r / (111_320.0 * max(0.2, math.cos(math.radians(lat))))
+        bbox_str = f"{lng - d_lng:.6f},{lat - d_lat:.6f},{lng + d_lng:.6f},{lat + d_lat:.6f}"
         try:
-            resp = await client.get(OSM_MAP_API_URL, params={"bbox": bbox_str}, headers=headers)
-            if resp.status_code == 200 and "json" in resp.headers.get("content-type", "").lower():
-                raw = resp.json()
-                node_coords: dict[int, dict[str, float]] = {}
-                for el in raw.get("elements", []):
-                    if el.get("type") == "node" and "lat" in el and "lon" in el:
-                        node_coords[int(el["id"])] = {"lat": float(el["lat"]), "lon": float(el["lon"])}
-                hydrated_ways: list[dict[str, Any]] = []
-                for el in raw.get("elements", []):
-                    if el.get("type") != "way":
-                        continue
-                    tags = el.get("tags") or {}
-                    if "highway" not in tags and "building" not in tags:
-                        continue
-                    geom = [node_coords[nid] for nid in el.get("nodes", []) if nid in node_coords]
-                    if len(geom) >= 2:
-                        hydrated_ways.append({
-                            "type": "way",
-                            "id": el["id"],
-                            "tags": tags,
-                            "geometry": geom,
-                        })
-                return {"elements": hydrated_ways}
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+                resp = await client.get(OSM_MAP_API_URL, params={"bbox": bbox_str}, headers=headers)
+                if resp.status_code == 200 and "json" in resp.headers.get("content-type", "").lower():
+                    raw = resp.json()
+                    if isinstance(raw, dict) and raw.get("elements"):
+                        spatial_cache.invalidate_prefix(cache_key)
+                        spatial_cache.get_or_compute(cache_key, 900, lambda: raw)
+                        return raw
         except Exception:
             pass
+        return None
 
-        # Fallback: Overpass bbox query
-        ql = (
-            f"[out:json][timeout:10][bbox:{lat - d_lat:.6f},{lng - d_lng:.6f},{lat + d_lat:.6f},{lng + d_lng:.6f}];"
-            "(way[highway];way[building];);out geom;"
-        )
+    task = asyncio.create_task(_do_fetch())
+    _INFLIGHT_OSM_RAW[cache_key] = task
+    try:
+        return await task
+    finally:
+        if _INFLIGHT_OSM_RAW.get(cache_key) is task:
+            _INFLIGHT_OSM_RAW.pop(cache_key, None)
+
+
+async def _fetch_osm_micro_elements(lat: float, lng: float, radius_m: int) -> dict[str, Any] | None:
+    """
+    Primary: Shared RAM-cached OpenStreetMap v0.6 REST Map API (`api.openstreetmap.org/api/0.6/map.json`)
+    returning real named streets, alleys (kiệt/ngõ/hẻm) & building footprints in ~0.7s (or <1ms cached).
+    Hydrates way node IDs into inline `geometry: [{lat, lon}, ...]` matching Overpass shape.
+    """
+    eff_r = max(150, min(460, int(radius_m)))
+    raw = await fetch_osm_map_raw_cached(lat, lng, eff_r)
+    if raw is not None:
+        node_coords: dict[int, dict[str, float]] = {}
+        for el in raw.get("elements", []):
+            if el.get("type") == "node" and "lat" in el and "lon" in el:
+                node_coords[int(el["id"])] = {"lat": float(el["lat"]), "lon": float(el["lon"])}
+        hydrated_ways: list[dict[str, Any]] = []
+        for el in raw.get("elements", []):
+            if el.get("type") != "way":
+                continue
+            tags = el.get("tags") or {}
+            if "highway" not in tags and "building" not in tags:
+                continue
+            geom = [node_coords[nid] for nid in el.get("nodes", []) if nid in node_coords]
+            if len(geom) >= 2:
+                hydrated_ways.append({
+                    "type": "way",
+                    "id": el["id"],
+                    "tags": tags,
+                    "geometry": geom,
+                })
+        return {"elements": hydrated_ways}
+
+    # Fallback: Overpass bbox query
+    headers = {
+        "User-Agent": "DiaChinhVN-Pro/2.0 (+https://github.com/sanzama12/diachinhvn)",
+        "Accept": "*/*",
+    }
+    d_lat = eff_r / 111_320.0
+    d_lng = eff_r / (111_320.0 * max(0.2, math.cos(math.radians(lat))))
+    ql = (
+        f"[out:json][timeout:10][bbox:{lat - d_lat:.6f},{lng - d_lng:.6f},{lat + d_lat:.6f},{lng + d_lng:.6f}];"
+        "(way[highway];way[building];);out geom;"
+    )
+    async with httpx.AsyncClient(timeout=12.0) as client:
         for url in OVERPASS_ENDPOINTS:
             try:
-                resp = await client.post(url, data={"data": ql}, headers={**headers, "Accept": "*/*"})
+                resp = await client.post(url, data={"data": ql}, headers=headers)
                 if resp.status_code == 200 and "json" in resp.headers.get("content-type", "").lower():
                     return resp.json()
             except Exception:
@@ -231,7 +277,14 @@ async def explore_micro_area(
         if "highway" in tags:
             hw = str(tags.get("highway", "residential"))
             r_class, r_label_vi, default_w = HIGHWAY_CLASS_MAP.get(hw, ("RESIDENTIAL", "Đường nội khu", 5.0))
-            name = str(tags.get("name", "")).strip()
+            name = str(
+                tags.get("name")
+                or tags.get("official_name")
+                or tags.get("alt_name")
+                or tags.get("ref")
+                or ""
+            ).strip()
+            is_named = bool(name)
             if not name:
                 unnamed_alley_idx += 1
                 if unnamed_alley_idx > 25:
@@ -247,6 +300,7 @@ async def explore_micro_area(
                 streets_by_key[key] = {
                     "street_id": f"st-{el['id']}",
                     "name": name,
+                    "is_named": is_named,
                     "road_class": r_class,
                     "road_class_vi": r_label_vi,
                     "estimated_width_m": width_m,
@@ -289,6 +343,7 @@ async def explore_micro_area(
             {
                 "street_id": st["street_id"],
                 "name": st["name"],
+                "is_named": st["is_named"],
                 "road_class": st["road_class"],
                 "road_class_vi": st["road_class_vi"],
                 "estimated_width_m": st["estimated_width_m"],
@@ -306,12 +361,12 @@ async def explore_micro_area(
                 "matched_state_price": matched_price,
             }
         )
-        if not st["name"].startswith("Ngõ / Hẻm nhánh"):
+        if st["is_named"]:
             named_polylines.append((st["name"], st["road_class"], st["estimated_width_m"], pts))
 
     # Sort named main streets & closest streets first
-    streets_out.sort(key=lambda s: (s["name"].startswith("Ngõ / Hẻm nhánh"), s["distance_from_center_m"]))
-    streets_out = streets_out[:80]
+    streets_out.sort(key=lambda s: (not s["is_named"], s["distance_from_center_m"]))
+    streets_out = streets_out[:120]
 
     # 2. Process micro-footprints (buildings / lots) with VN-2000, Polylabel, Edge lengths & VT1-VT4
     footprints_out: list[dict[str, Any]] = []
@@ -437,6 +492,7 @@ async def explore_micro_area(
         "footprints": footprints_out,
         "counts": {
             "streets": len(streets_out),
+            "named_streets": sum(1 for s in streets_out if s["is_named"]),
             "footprints": len(footprints_out),
         },
         "overpass_available": True,

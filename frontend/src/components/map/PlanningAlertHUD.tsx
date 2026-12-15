@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   ExternalLink,
   Loader2,
+  Route,
   ShieldAlert,
   ShieldCheck,
   Siren,
@@ -56,6 +57,9 @@ export function PlanningAlertHUD() {
     primary_zone,
     unpublished_alert,
     province_name,
+    road_name,
+    road_distance_m,
+    ward_name,
     vn2000,
     sources_checked,
     matched_source_count,
@@ -130,6 +134,20 @@ export function PlanningAlertHUD() {
 
       {/* Alert Body */}
       <div className="px-3.5 py-2.5 space-y-2 text-[#0D2542]">
+        {/* Frontage Street / Ward Context Strip */}
+        {(road_name || ward_name || selectedStreet?.name) && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-[#0D2542] bg-white/85 border border-[#0D2542]/15 rounded-lg px-2.5 py-1">
+            <Route className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+            <span className="truncate">{road_name || selectedStreet?.name || province_name}</span>
+            {road_name && road_distance_m !== null && road_distance_m !== undefined && (
+              <span className="font-mono text-[10px] text-[#475569] tabular-data shrink-0">
+                (cách ~{road_distance_m}m)
+              </span>
+            )}
+            {ward_name && <span className="text-[#475569] font-medium truncate">· {ward_name}</span>}
+          </div>
+        )}
+
         {/* Case 1 & 2: Official Zoning Matched (Decoded Thông tư 08/2024 Symbol) */}
         {primary_zone && (
           <div className="flex items-start gap-2.5">
@@ -260,6 +278,7 @@ export function PlanningAlertHUD() {
                 const key = `${fastPlanningResult.wgs84.lat.toFixed(5)}:${fastPlanningResult.wgs84.lng.toFixed(5)}`;
                 const placeTitle =
                   selectedStreet?.name ||
+                  road_name ||
                   locatedLocality?.queryLabel ||
                   primary_zone?.zone_name ||
                   `Vị trí ${province_name}`;

@@ -443,7 +443,7 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
               </div>
               <div className="p-3.5 space-y-2.5">
                 <p className="text-[11.5px] text-[#415D78] leading-relaxed">
-                  Chọn <strong className="text-[#0D2542]">Tỉnh → Huyện → Xã</strong> ở thanh trên hoặc kéo bản đồ rồi bấm quét để xem toàn bộ tuyến đường &amp; từng lô thực tế.
+                  Tên đường &amp; hẻm <strong className="text-[#0D2542]">tự động hiển thị trực tiếp trên bản đồ</strong> khi phóng to (Z15+), hoặc bấm quét lại vùng đang xem bất cứ lúc nào.
                 </p>
                 <button
                   type="button"
@@ -1147,6 +1147,62 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                         ⚡ {fastPlanningResult.latency_ms.toFixed(1)}ms
                       </span>
                     </div>
+
+                    {/* Frontage Street & Nearby Streets Integration */}
+                    {(fastPlanningResult.road_name ||
+                      fastPlanningResult.ward_name ||
+                      (fastPlanningResult.nearby_streets && fastPlanningResult.nearby_streets.length > 0)) && (
+                      <div className="rounded-xl bg-white border border-[#0D2542]/15 p-2.5 space-y-1.5">
+                        {(fastPlanningResult.road_name || fastPlanningResult.ward_name) && (
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-[#0D2542]">
+                            <Route className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+                            <span>{fastPlanningResult.road_name || "Điểm địa chính"}</span>
+                            {fastPlanningResult.road_name &&
+                              fastPlanningResult.road_distance_m !== null &&
+                              fastPlanningResult.road_distance_m !== undefined && (
+                                <span className="font-mono text-[10px] text-[#475569] tabular-data">
+                                  (~{fastPlanningResult.road_distance_m}m)
+                                </span>
+                              )}
+                            {fastPlanningResult.ward_name && (
+                              <span className="text-[#475569] font-medium">· {fastPlanningResult.ward_name}</span>
+                            )}
+                          </div>
+                        )}
+                        {fastPlanningResult.nearby_streets && fastPlanningResult.nearby_streets.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className="text-[10px] font-semibold text-[#64748B] mr-0.5">Đường quanh đây:</span>
+                            {fastPlanningResult.nearby_streets.slice(0, 6).map((stName) => {
+                              const loadedStreet = microExplore?.streets?.find(
+                                (s) => foldVi(s.name) === foldVi(stName)
+                              );
+                              return (
+                                <button
+                                  key={stName}
+                                  type="button"
+                                  onClick={() => {
+                                    if (loadedStreet) {
+                                      handlePickStreet(loadedStreet);
+                                    } else {
+                                      setFilterText(stName);
+                                      setInspectorTab("explore");
+                                    }
+                                  }}
+                                  title={
+                                    loadedStreet
+                                      ? `Nhấp để phóng tới ${stName} trên bản đồ`
+                                      : `Lọc tuyến ${stName} trong tab Đường & Lô`
+                                  }
+                                  className="px-2 py-0.5 rounded-full bg-[#EFF8FF] hover:bg-[#FFF6BC] border border-[#B8DCF4] text-[10px] font-bold text-[#0D2542] transition-colors cursor-pointer"
+                                >
+                                  {stName}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {fastPlanningResult.primary_zone && (
                       <div className="space-y-2.5">

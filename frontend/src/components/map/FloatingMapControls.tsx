@@ -57,8 +57,11 @@ export function FloatingMapControls() {
     setSelectedLandCode,
     showMicroStreets,
     setShowMicroStreets,
+    showStreetLabels,
+    setShowStreetLabels,
     showMicroFootprints,
     setShowMicroFootprints,
+    microExplore,
     showHeatmapLayer,
     setShowHeatmapLayer,
     customOverlays,
@@ -312,6 +315,19 @@ export function FloatingMapControls() {
 
             <label className="flex items-center justify-between px-3 py-2 rounded-xl border border-[#E0F2FE] bg-[#F8FCFF] text-xs cursor-pointer">
               <span className="font-semibold text-[#0C4A6E] inline-flex items-center gap-2">
+                <Tag className="w-3.5 h-3.5 text-[#0284C7]" />
+                Tên đường trực tiếp trên bản đồ (WebGL)
+              </span>
+              <input
+                type="checkbox"
+                checked={showStreetLabels}
+                onChange={(e) => setShowStreetLabels(e.target.checked)}
+                className="w-4 h-4 accent-[#0284C7]"
+              />
+            </label>
+
+            <label className="flex items-center justify-between px-3 py-2 rounded-xl border border-[#E0F2FE] bg-[#F8FCFF] text-xs cursor-pointer">
+              <span className="font-semibold text-[#0C4A6E] inline-flex items-center gap-2">
                 <Building2 className="w-3.5 h-3.5 text-[#0EA5E9]" />
                 Lô / Công trình nhỏ (Polylabel)
               </span>
@@ -534,6 +550,23 @@ export function FloatingMapControls() {
                     }`}
                   >
                     Đường nổi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowStreetLabels(!showStreetLabels)}
+                    title="Hiển thị nhãn tên đường tiếng Việt sắc nét dọc theo mọi tuyến đường & hẻm"
+                    className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold border cursor-pointer shrink-0 ${
+                      showStreetLabels
+                        ? "bg-[#6CB7EC] text-[#0D2542] border-[#0D2542]"
+                        : "bg-white text-[#475569] border-[#B8DCF4]"
+                    }`}
+                  >
+                    Tên đường
+                    {microExplore?.counts?.named_streets
+                      ? ` (${microExplore.counts.named_streets})`
+                      : microExplore?.counts?.streets
+                        ? ` (${microExplore.counts.streets})`
+                        : ""}
                   </button>
                 </div>
 

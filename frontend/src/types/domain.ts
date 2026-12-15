@@ -424,6 +424,7 @@ export interface MatchedStatePriceSummary {
 export interface MicroStreetItem {
   street_id: string;
   name: string;
+  is_named?: boolean;
   road_class: string;
   road_class_vi: string;
   estimated_width_m: number;
@@ -482,7 +483,7 @@ export interface MicroExploreResponse {
   lod_tier: string;
   streets: MicroStreetItem[];
   footprints: MicroFootprintItem[];
-  counts: { streets: number; footprints: number };
+  counts: { streets: number; named_streets?: number; footprints: number };
   overpass_available: boolean;
   cache: string;
   source_notice?: string;
@@ -610,6 +611,10 @@ export interface FastPlanningLookupResult {
   index_version?: number;
   province_code: string;
   province_name: string;
+  road_name?: string | null;
+  road_distance_m?: number | null;
+  ward_name?: string | null;
+  nearby_streets?: string[];
   wgs84: { lat: number; lng: number };
   vn2000: {
     x_northing: number;

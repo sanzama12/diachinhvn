@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BarChart3,
@@ -12,6 +12,7 @@ import {
   Map as MapIcon,
   MapPin,
   Radar,
+  Route,
   Scale,
   ScanLine,
   Search,
@@ -23,7 +24,16 @@ import { diachinhApi } from "@/lib/api-client";
 import { PROVINCES_34, getProvinceByCode } from "@/lib/provinces-34";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useMapStore } from "@/store/useMapStore";
-import type { HistoryPlaceType, LocationSuggestionItem, WorkspaceTab } from "@/types/domain";
+import type { HistoryPlaceType, LocationSuggestionItem, MicroStreetItem, WorkspaceTab } from "@/types/domain";
+
+function foldVi(s: string): string {
+  return s
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
 
 const NAV_TABS: Array<{
   id: WorkspaceTab;
@@ -59,7 +69,9 @@ export function TopCommandBar() {
     setLocatedLocality,
     jumpToSuggestion,
     setLocatingLabel,
+    microExplore,
     setMicroExplore,
+    setSelectedStreet,
     isScanningMicro,
     setIsScanningMicro,
     setFastPlanningResult,
@@ -80,6 +92,19 @@ export function TopCommandBar() {
   const mobileSearchRef = useRef<HTMLDivElement | null>(null);
 
   const visibleTabs = NAV_TABS.filter((t) => !t.adminOnly || user?.role === "ADMIN");
+
+  // 0ms instant local street filtering from already-loaded viewport streets (e.g. "N5", "Nguyễn Thái Học", "Âu Cơ")
+  const localStreetMatches = useMemo<MicroStreetItem[]>(() => {
+    const raw = streetInput.trim();
+    if (!raw || !microExplore?.streets?.length) return [];
+    if (/^\s*-?\d+(?:\.\d+)?\s*[,;\s]\s*-?\d+(?:\.\d+)?\s*$/.test(raw)) return [];
+    const q = foldVi(raw);
+    return microExplore.streets
+      .filter((st) => (st.is_named ?? !st.name.startsWith("Ngõ / Hẻm nhánh")) && foldVi(st.name).includes(q))
+      .slice(0, 5);
+  }, [streetInput, microExplore]);
+
+  const totalSuggestCount = localStreetMatches.length + suggestions.length;
 
   // Close suggestions when clicking outside
   useEffect(() => {
@@ -240,6 +265,28 @@ export function TopCommandBar() {
     }
   }
 
+  function handlePickLocalStreet(st: MicroStreetItem) {
+    setShowSuggest(false);
+    setStreetInput(st.name);
+    setActiveTab("map");
+    setSelectedStreet(st);
+    fireFastPlanningCheck(st.center_lat, st.center_lng, selectedProvince.province_code);
+    recordHistory({
+      province_code: selectedProvince.province_code,
+      province_name: selectedProvince.name_vi,
+      place_title: st.name,
+      place_subtitle: `${st.road_class_vi} · Rộng ~${st.estimated_width_m}m · ${selectedProvince.short_name}`,
+      place_type: "STREET",
+      lat: st.center_lat,
+      lng: st.center_lng,
+      zoom: 17,
+      bbox: st.bbox ?? null,
+      vn2000_x: st.vn2000_center.x_northing,
+      vn2000_y: st.vn2000_center.y_easting,
+      central_meridian_deg: st.vn2000_center.central_meridian_deg,
+    });
+  }
+
   async function handlePickSuggestion(item: LocationSuggestionItem) {
     const seq = ++locateSeqRef.current;
     setShowSuggest(false);
@@ -318,9 +365,23 @@ export function TopCommandBar() {
     const raw = streetInput.trim();
     if (!raw) return;
 
-    // If user highlighted a suggestion with arrow keys, jump to it immediately!
-    if (showSuggest && activeSuggestIdx >= 0 && suggestions[activeSuggestIdx]) {
-      await handlePickSuggestion(suggestions[activeSuggestIdx]);
+    // If user highlighted a suggestion (local street or remote place) with arrow keys, jump to it immediately!
+    if (showSuggest && activeSuggestIdx >= 0) {
+      if (activeSuggestIdx < localStreetMatches.length) {
+        handlePickLocalStreet(localStreetMatches[activeSuggestIdx]);
+        return;
+      }
+      const remoteItem = suggestions[activeSuggestIdx - localStreetMatches.length];
+      if (remoteItem) {
+        await handlePickSuggestion(remoteItem);
+        return;
+      }
+    }
+
+    // Direct 0ms jump if user's exact query matches a named street already visible in the active viewport!
+    const exactLocal = localStreetMatches.find((st) => foldVi(st.name) === foldVi(raw));
+    if (exactLocal) {
+      handlePickLocalStreet(exactLocal);
       return;
     }
 
@@ -368,13 +429,13 @@ export function TopCommandBar() {
   }
 
   function handleSearchKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (!showSuggest || suggestions.length === 0) return;
+    if (!showSuggest || totalSuggestCount === 0) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActiveSuggestIdx((i) => (i + 1) % suggestions.length);
+      setActiveSuggestIdx((i) => (i + 1) % totalSuggestCount);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setActiveSuggestIdx((i) => (i <= 0 ? suggestions.length - 1 : i - 1));
+      setActiveSuggestIdx((i) => (i <= 0 ? totalSuggestCount - 1 : i - 1));
     } else if (e.key === "Escape") {
       setShowSuggest(false);
     }
@@ -551,35 +612,62 @@ export function TopCommandBar() {
                 </button>
               </form>
 
-              {showSuggest && streetInput.trim().length >= 2 && (loadingSuggest || suggestions.length > 0) && (
+              {showSuggest &&
+                streetInput.trim().length >= 1 &&
+                (loadingSuggest || localStreetMatches.length > 0 || suggestions.length > 0) && (
                 <div className="absolute left-0 right-0 top-[40px] z-50 rounded-2xl border-[1.5px] border-[#0D2542] bg-white shadow-[0_6px_0_rgba(13,37,66,0.16)] overflow-hidden">
-                  {loadingSuggest && suggestions.length === 0 ? (
+                  {loadingSuggest && totalSuggestCount === 0 ? (
                     <div className="px-3.5 py-2.5 text-xs text-[#415D78] flex items-center gap-2">
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-[#52A4E0]" />
-                      Đang gợi ý địa điểm tại Việt Nam...
+                      Đang gợi ý tên đường &amp; địa điểm tại Việt Nam...
                     </div>
                   ) : (
-                    <div className="max-h-[280px] overflow-y-auto divide-y divide-[#EBF5FB]">
-                      {suggestions.map((item, idx) => (
+                    <div className="max-h-[300px] overflow-y-auto divide-y divide-[#EBF5FB]">
+                      {localStreetMatches.map((st, idx) => (
                         <button
-                          key={item.id}
+                          key={`local-st-${st.street_id}`}
                           type="button"
                           onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => handlePickSuggestion(item)}
+                          onClick={() => handlePickLocalStreet(st)}
                           className={`w-full px-3.5 py-2.5 text-left flex items-start gap-2.5 transition-colors cursor-pointer ${
-                            idx === activeSuggestIdx ? "bg-[#FFFBE0]" : "hover:bg-[#EFF8FF]"
+                            idx === activeSuggestIdx ? "bg-[#FFFBE0]" : "bg-[#F8FCFF] hover:bg-[#EFF8FF]"
                           }`}
                         >
-                          <MapPin className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
+                          <Route className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-extrabold text-[#0D2542] truncate">{item.title}</div>
-                            <div className="text-[10.5px] text-[#475569] truncate">{item.subtitle}</div>
+                            <div className="text-xs font-extrabold text-[#0D2542] truncate">{st.name}</div>
+                            <div className="text-[10.5px] text-[#475569] truncate">
+                              {st.road_class_vi} · Rộng ~{st.estimated_width_m}m · Dài {st.total_length_m}m
+                            </div>
                           </div>
-                          <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-[#E7F5FE] border border-[#B8DCF4] text-[9.5px] font-bold text-[#0D2542]">
-                            Nhảy tới
+                          <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-[#FFF6BC] border border-[#0D2542]/40 text-[9.5px] font-extrabold text-[#0D2542]">
+                            Đường quanh đây
                           </span>
                         </button>
                       ))}
+                      {suggestions.map((item, idx) => {
+                        const combinedIdx = localStreetMatches.length + idx;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => handlePickSuggestion(item)}
+                            className={`w-full px-3.5 py-2.5 text-left flex items-start gap-2.5 transition-colors cursor-pointer ${
+                              combinedIdx === activeSuggestIdx ? "bg-[#FFFBE0]" : "hover:bg-[#EFF8FF]"
+                            }`}
+                          >
+                            <MapPin className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-extrabold text-[#0D2542] truncate">{item.title}</div>
+                              <div className="text-[10.5px] text-[#475569] truncate">{item.subtitle}</div>
+                            </div>
+                            <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-[#E7F5FE] border border-[#B8DCF4] text-[9.5px] font-bold text-[#0D2542]">
+                              Nhảy tới
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -708,15 +796,34 @@ export function TopCommandBar() {
               </button>
             </form>
 
-            {showSuggest && streetInput.trim().length >= 2 && (loadingSuggest || suggestions.length > 0) && (
+            {showSuggest &&
+              streetInput.trim().length >= 1 &&
+              (loadingSuggest || localStreetMatches.length > 0 || suggestions.length > 0) && (
               <div className="absolute left-0 right-0 top-[42px] z-50 rounded-2xl border-[1.5px] border-[#0D2542] bg-white shadow-[0_6px_0_rgba(13,37,66,0.16)] overflow-hidden">
-                {loadingSuggest && suggestions.length === 0 ? (
+                {loadingSuggest && totalSuggestCount === 0 ? (
                   <div className="px-3.5 py-2.5 text-xs text-[#415D78] flex items-center gap-2">
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-[#52A4E0]" />
-                    Đang gợi ý địa điểm...
+                    Đang gợi ý tên đường &amp; địa điểm...
                   </div>
                 ) : (
-                  <div className="max-h-[240px] overflow-y-auto divide-y divide-[#EBF5FB]">
+                  <div className="max-h-[260px] overflow-y-auto divide-y divide-[#EBF5FB]">
+                    {localStreetMatches.map((st) => (
+                      <button
+                        key={`m-local-st-${st.street_id}`}
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => handlePickLocalStreet(st)}
+                        className="w-full px-3.5 py-2.5 text-left flex items-start gap-2 bg-[#F8FCFF] hover:bg-[#EFF8FF] cursor-pointer"
+                      >
+                        <Route className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-extrabold text-[#0D2542] truncate">{st.name}</div>
+                          <div className="text-[10.5px] text-[#475569] truncate">
+                            {st.road_class_vi} · Đường quanh đây
+                          </div>
+                        </div>
+                      </button>
+                    ))}
                     {suggestions.map((item) => (
                       <button
                         key={item.id}

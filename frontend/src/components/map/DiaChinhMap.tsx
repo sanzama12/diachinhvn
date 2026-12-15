@@ -90,6 +90,8 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
   const footprintLookupRef = useRef<Map<string, MicroFootprintItem>>(new Map());
   const vpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const vpSeqRef = useRef(0);
+  const microSeqRef = useRef(0);
+  const lastAutoMicroCenterRef = useRef<{ lat: number; lng: number } | null>(null);
 
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const {
@@ -108,10 +110,13 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     setIsLoadingViewportPlanning,
     showParcelLayer,
     showMicroStreets,
+    showStreetLabels,
     showMicroFootprints,
     showHeatmapLayer,
     customOverlays,
     microExplore,
+    setMicroExplore,
+    setIsScanningMicro,
     selectedStreet,
     setSelectedStreet,
     selectedFootprint,
@@ -179,6 +184,8 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
       },
       style: {
         version: 8,
+        // Verified full Vietnamese diacritics (0-255, 256-511, 7680-7935) WebGL SDF font glyphs
+        glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
         sky: {
           "sky-color": "#A9D9FA",
           "sky-horizon-blend": 0.45,
@@ -381,25 +388,6 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             source: "admin-boundary-src",
             paint: { "line-color": "#0D2542", "line-width": 2.4, "line-dasharray": [3, 1.5] },
           },
-          // Official 2025/2026 Administrative Boundary Polygon (34 Provinces & 3,321 Wards)
-          {
-            id: "admin-boundary-fill",
-            type: "fill",
-            source: "admin-boundary-src",
-            paint: { "fill-color": "#6CB7EC", "fill-opacity": 0.14 },
-          },
-          {
-            id: "admin-boundary-casing",
-            type: "line",
-            source: "admin-boundary-src",
-            paint: { "line-color": "#FFFFFF", "line-width": 5, "line-opacity": 0.9 },
-          },
-          {
-            id: "admin-boundary-line",
-            type: "line",
-            source: "admin-boundary-src",
-            paint: { "line-color": "#0D2542", "line-width": 2.4, "line-dasharray": [3, 1.5] },
-          },
           // H3 Heat Index
           {
             id: "heat-fill",
@@ -453,6 +441,49 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             source: "selected-street-src",
             layout: { "line-cap": "round", "line-join": "round" },
             paint: { "line-color": "#0EA5E9", "line-width": 5.5, "line-opacity": 1 },
+          },
+          // 60FPS WebGL Curved Vietnamese Street & Alley Names drawn directly along every named road!
+          {
+            id: "streets-labels",
+            type: "symbol",
+            source: "streets-src",
+            minzoom: 13.5,
+            filter: ["==", ["get", "is_named"], true],
+            layout: {
+              "symbol-placement": "line",
+              "text-field": ["get", "name"],
+              "text-font": ["Noto Sans Bold"],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 14, 10.5, 16, 12.5, 18, 14.5],
+              "symbol-spacing": 210,
+              "text-max-angle": 35,
+              "text-padding": 4,
+              "text-keep-upright": true,
+              "text-allow-overlap": false,
+            },
+            paint: {
+              "text-color": "#0D2542",
+              "text-halo-color": "#FFFFFF",
+              "text-halo-width": 2.4,
+              "text-halo-blur": 0.4,
+            },
+          },
+          {
+            id: "selected-street-label",
+            type: "symbol",
+            source: "selected-street-src",
+            layout: {
+              "symbol-placement": "line",
+              "text-field": ["get", "name"],
+              "text-font": ["Noto Sans Bold"],
+              "text-size": 14.5,
+              "symbol-spacing": 170,
+              "text-keep-upright": true,
+            },
+            paint: {
+              "text-color": "#0D2542",
+              "text-halo-color": "#FFF6BC",
+              "text-halo-width": 3.0,
+            },
           },
           // 2D Footprints
           {
@@ -606,7 +637,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "bottom-right");
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: "metric" }), "bottom-left");
 
-    for (const lid of ["footprints-fill", "footprints-3d", "streets-line"]) {
+    for (const lid of ["footprints-fill", "footprints-3d", "streets-line", "streets-labels"]) {
       map.on("mouseenter", lid, () => {
         if (useMapStore.getState().measureMode === "none") map.getCanvas().style.cursor = "pointer";
       });
@@ -626,27 +657,64 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
       if (vpTimerRef.current) clearTimeout(vpTimerRef.current);
       vpTimerRef.current = setTimeout(() => {
         const st = useMapStore.getState();
-        if (!st.showPlanningLayer || !useAuthStore.getState().hasPermission("perm_planning_map")) return;
         const z = map.getZoom();
         if (z < 14) return;
         const c = map.getCenter();
-        const seq = ++vpSeqRef.current;
-        setIsLoadingViewportPlanning(true);
-        diachinhApi
-          .getViewportPlanningZones({
-            lat: c.lat,
-            lng: c.lng,
-            provinceCode: st.selectedProvince.province_code,
-            radiusM: z >= 16 ? 380 : 480,
-            zoom: Math.round(z),
-          })
-          .then((res) => {
-            if (vpSeqRef.current === seq) setViewportPlanning(res);
-          })
-          .catch(() => {})
-          .finally(() => {
-            if (vpSeqRef.current === seq) setIsLoadingViewportPlanning(false);
-          });
+        // Shared radius so viewport-zones & micro-explore share ONE single deduplicated OSM fetch in RAM!
+        const sharedRadius = z >= 16 ? 380 : 440;
+
+        if (st.showPlanningLayer && useAuthStore.getState().hasPermission("perm_planning_map")) {
+          const seq = ++vpSeqRef.current;
+          setIsLoadingViewportPlanning(true);
+          diachinhApi
+            .getViewportPlanningZones({
+              lat: c.lat,
+              lng: c.lng,
+              provinceCode: st.selectedProvince.province_code,
+              radiusM: sharedRadius,
+              zoom: Math.round(z),
+            })
+            .then((res) => {
+              if (vpSeqRef.current === seq) setViewportPlanning(res);
+            })
+            .catch(() => {})
+            .finally(() => {
+              if (vpSeqRef.current === seq) setIsLoadingViewportPlanning(false);
+            });
+        }
+
+        // Auto-load full named streets & footprints at street-level zoom (>= 15) without manual button click!
+        if (z >= 15 && st.showMicroStreets) {
+          const refCenter = st.microExplore?.center || lastAutoMicroCenterRef.current;
+          const movedM = refCenter
+            ? haversineDistanceMeters(refCenter.lat, refCenter.lng, c.lat, c.lng)
+            : Number.POSITIVE_INFINITY;
+          const provinceMismatch =
+            st.microExplore && st.microExplore.province_code !== st.selectedProvince.province_code;
+          if (!st.microExplore || provinceMismatch || movedM >= 220) {
+            const mSeq = ++microSeqRef.current;
+            lastAutoMicroCenterRef.current = { lat: c.lat, lng: c.lng };
+            setIsScanningMicro(true);
+            diachinhApi
+              .microExploreArea({
+                lat: c.lat,
+                lng: c.lng,
+                provinceCode: st.selectedProvince.province_code,
+                radiusM: sharedRadius,
+                includeFootprints: true,
+                zoom: Math.round(z),
+              })
+              .then((explored) => {
+                if (microSeqRef.current === mSeq) {
+                  setMicroExplore(explored);
+                }
+              })
+              .catch(() => {})
+              .finally(() => {
+                if (microSeqRef.current === mSeq) setIsScanningMicro(false);
+              });
+          }
+        }
       }, 420);
     };
 
@@ -710,8 +778,10 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         }
       }
 
-      // 2. Pick highlighted street / alley
-      const stHits = map.queryRenderedFeatures(ev.point, { layers: ["streets-line", "streets-casing"] });
+      // 2. Pick highlighted street / alley (clickable on line OR WebGL curved street label!)
+      const stHits = map.queryRenderedFeatures(ev.point, {
+        layers: ["streets-labels", "streets-line", "streets-casing"],
+      });
       if (stHits.length > 0) {
         const stId = String(stHits[0].properties?.street_id || "");
         const st = streetLookupRef.current.get(stId);
@@ -945,6 +1015,17 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         map.setLayoutProperty("road-labels-layer", "visibility", showRoadsTop ? "visible" : "none");
       }
 
+      if (map.getLayer("streets-labels")) {
+        map.setLayoutProperty(
+          "streets-labels",
+          "visibility",
+          showMicroStreets && showStreetLabels ? "visible" : "none"
+        );
+      }
+      if (map.getLayer("selected-street-label")) {
+        map.setLayoutProperty("selected-street-label", "visibility", showStreetLabels ? "visible" : "none");
+      }
+
       if (map.getLayer("sentinel-landcover-layer")) {
         map.setLayoutProperty("sentinel-landcover-layer", "visibility", showSentinelCover ? "visible" : "none");
         map.setPaintProperty("sentinel-landcover-layer", "raster-opacity", (planningOpacity / 100) * 0.85);
@@ -1056,22 +1137,6 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
       );
 
       setGeo(
-        "admin-boundary-src",
-        activeBoundaryGeoJson
-          ? {
-              type: "FeatureCollection",
-              features: [
-                {
-                  type: "Feature",
-                  properties: {},
-                  geometry: activeBoundaryGeoJson,
-                },
-              ],
-            }
-          : EMPTY_FC
-      );
-
-      setGeo(
         "heat-src",
         canSeeHeat && showHeatmapLayer && heatMetrics.length > 0
           ? {
@@ -1090,10 +1155,16 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
       if (showMicroStreets && microExplore?.streets?.length) {
         for (const st of microExplore.streets) {
           sMap.set(st.street_id, st);
+          const isNamed = st.is_named ?? !st.name.startsWith("Ngõ / Hẻm nhánh");
           for (const seg of st.segments) {
             streetFeatures.push({
               type: "Feature",
-              properties: { street_id: st.street_id, road_class: st.road_class, name: st.name },
+              properties: {
+                street_id: st.street_id,
+                road_class: st.road_class,
+                name: st.name,
+                is_named: isNamed,
+              },
               geometry: { type: "LineString", coordinates: seg },
             });
           }
@@ -1333,6 +1404,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     showSentinelCover,
     showParcelLayer,
     showMicroStreets,
+    showStreetLabels,
     showMicroFootprints,
     showHeatmapLayer,
     activeParcel,

@@ -377,6 +377,10 @@ class FastPlanningRAMIndex:
                 "index_version": self._version,
                 "province_code": province.province_code,
                 "province_name": province.name_vi,
+                "road_name": None,
+                "road_distance_m": None,
+                "ward_name": None,
+                "nearby_streets": [],
                 "wgs84": {"lat": round(lat, 7), "lng": round(lng, 7)},
                 "vn2000": {
                     "x_northing": round(vn.x_northing, 2),
@@ -420,6 +424,10 @@ class FastPlanningRAMIndex:
             "index_version": self._version,
             "province_code": province.province_code,
             "province_name": province.name_vi,
+            "road_name": None,
+            "road_distance_m": None,
+            "ward_name": None,
+            "nearby_streets": [],
             "wgs84": {"lat": round(lat, 7), "lng": round(lng, 7)},
             "vn2000": {
                 "x_northing": round(vn.x_northing, 2),

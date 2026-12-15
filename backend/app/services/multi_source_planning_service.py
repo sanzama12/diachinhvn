@@ -35,6 +35,7 @@ from diachinh_gis.vn2000 import wgs84_to_vn2000
 
 from ..core.cache import spatial_cache
 from .fast_planning_service import _point_in_ring, decode_land_use_code, fast_planning_index
+from .micro_explore_service import fetch_osm_map_raw_cached
 
 HCM_GEOSERVER_OWS = "https://geodata-stnmt.tphcm.gov.vn/geoserver/ows"
 OSM_MAP_API_URL = "https://api.openstreetmap.org/api/0.6/map.json"
@@ -462,6 +463,9 @@ async def _query_osm_vector_landuse(client: httpx.AsyncClient, lat: float, lng: 
             "official_url": "https://www.openstreetmap.org",
             "enclosing_matches": [],
             "surrounding_zones": [],
+            "nearest_road_name": None,
+            "nearest_road_distance_m": None,
+            "nearby_streets": [],
         }
 
     nodes: dict[int, list[float]] = {}
@@ -472,6 +476,7 @@ async def _query_osm_vector_landuse(client: httpx.AsyncClient, lat: float, lng: 
     enclosing_matches: list[dict[str, Any]] = []
     surrounding_zones: list[dict[str, Any]] = []
     corridor_road: tuple[str, float] | None = None
+    named_road_dists: dict[str, float] = {}
 
     for el in raw.get("elements", []):
         if el.get("type") != "way":
@@ -483,15 +488,27 @@ async def _query_osm_vector_landuse(client: httpx.AsyncClient, lat: float, lng: 
         if len(ring) < 2:
             continue
 
-        # Check major road right-of-way corridor (< 8m from primary/trunk/secondary/tertiary road)
+        # Capture ALL named roads/alleys for frontage street name + check major road right-of-way corridor (`DGT`)
         hw = (tags.get("highway") or "").lower()
-        if hw in ("motorway", "trunk", "primary", "secondary", "tertiary"):
+        if hw:
+            rname = str(
+                tags.get("name")
+                or tags.get("official_name")
+                or tags.get("alt_name")
+                or tags.get("ref")
+                or ""
+            ).strip()
             dist_m = point_to_polyline_distance_m(lat, lng, [(p[0], p[1]) for p in ring])
-            corridor_w = 14.0 if hw in ("motorway", "trunk") else (10.0 if hw == "primary" else 7.5)
-            if dist_m <= corridor_w:
-                rname = tags.get("name") or f"Tuyến đường {hw}"
-                if corridor_road is None or dist_m < corridor_road[1]:
-                    corridor_road = (rname, round(dist_m, 1))
+            if rname:
+                prev_d = named_road_dists.get(rname)
+                if prev_d is None or dist_m < prev_d:
+                    named_road_dists[rname] = round(dist_m, 1)
+            if hw in ("motorway", "trunk", "primary", "secondary", "tertiary"):
+                corridor_w = 14.0 if hw in ("motorway", "trunk") else (10.0 if hw == "primary" else 7.5)
+                if dist_m <= corridor_w:
+                    c_name = rname or f"Tuyến đường {hw}"
+                    if corridor_road is None or dist_m < corridor_road[1]:
+                        corridor_road = (c_name, round(dist_m, 1))
             continue
 
         # Check closed landuse / facility / water / park / military polygons
@@ -549,6 +566,11 @@ async def _query_osm_vector_landuse(client: httpx.AsyncClient, lat: float, lng: 
             },
         )
 
+    sorted_roads = sorted(named_road_dists.items(), key=lambda kv: kv[1])
+    nearest_road_name = sorted_roads[0][0] if sorted_roads else None
+    nearest_road_dist = sorted_roads[0][1] if sorted_roads else None
+    nearby_streets = [name for name, _ in sorted_roads[:10]]
+
     if enclosing_matches:
         top = enclosing_matches[0]
         return {
@@ -563,6 +585,9 @@ async def _query_osm_vector_landuse(client: httpx.AsyncClient, lat: float, lng: 
             "official_url": "https://www.openstreetmap.org",
             "enclosing_matches": enclosing_matches[:5],
             "surrounding_zones": surrounding_zones,
+            "nearest_road_name": nearest_road_name,
+            "nearest_road_distance_m": nearest_road_dist,
+            "nearby_streets": nearby_streets,
         }
 
     # Even if point isn't inside a tagged polygon, report surrounding context cleanly!
@@ -578,6 +603,9 @@ async def _query_osm_vector_landuse(client: httpx.AsyncClient, lat: float, lng: 
         "official_url": "https://www.openstreetmap.org",
         "enclosing_matches": [],
         "surrounding_zones": surrounding_zones,
+        "nearest_road_name": nearest_road_name,
+        "nearest_road_distance_m": nearest_road_dist,
+        "nearby_streets": nearby_streets,
     }
 
 
@@ -598,7 +626,7 @@ async def lookup_multi_source_planning(
     # Spatial grid RAM cache (~22m cell) keyed by fast_planning_index version (auto-invalidated on Admin imports!)
     grid_lat = round(lat * 5000) / 5000.0
     grid_lng = round(lng * 5000) / 5000.0
-    cache_key = f"multi_plan:v1:{fast_planning_index._version}:{province.province_code}:{grid_lat:.4f}:{grid_lng:.4f}"
+    cache_key = f"multi_plan:v2:{fast_planning_index._version}:{province.province_code}:{grid_lat:.4f}:{grid_lng:.4f}"
     cached, hit = spatial_cache.get_or_compute(cache_key, 600, lambda: None)
     if hit and cached is not None:
         return {
@@ -647,11 +675,32 @@ async def lookup_multi_source_planning(
     sources_checked = [
         s1_entry,
         {k: v for k, v in hcm_res.items() if k != "matched_feature"},
-        {k: v for k, v in osm_res.items() if k not in ("enclosing_matches", "surrounding_zones")},
+        {
+            k: v
+            for k, v in osm_res.items()
+            if k not in ("enclosing_matches", "surrounding_zones", "nearest_road_name", "nearest_road_distance_m", "nearby_streets")
+        },
         {k: v for k, v in nom_res.items() if k not in ("is_urban", "is_explicit_facility", "road_name", "ward_name")},
         s2_res,
     ]
     matched_source_count = sum(1 for s in sources_checked if s["status"] == "MATCHED")
+
+    # Resolve exact frontage street name + nearby streets from OSM Vector polyline distance & Nominatim
+    osm_road = osm_res.get("nearest_road_name")
+    osm_road_dist = osm_res.get("nearest_road_distance_m")
+    nom_road = nom_res.get("road_name")
+    resolved_road_name = (
+        osm_road
+        if (osm_road and osm_road_dist is not None and osm_road_dist <= 100.0)
+        else (nom_road or osm_road)
+    )
+    resolved_road_dist = osm_road_dist if (resolved_road_name and resolved_road_name == osm_road) else None
+    resolved_ward_name = nom_res.get("ward_name")
+    nearby_streets_merged: list[str] = []
+    for cand in [resolved_road_name, nom_road, *(osm_res.get("nearby_streets") or [])]:
+        if cand and cand not in nearby_streets_merged:
+            nearby_streets_merged.append(cand)
+    nearby_streets_merged = nearby_streets_merged[:10]
 
     # Collect surrounding real GeoJSON polygons to paint onto the map!
     surrounding_zones: list[dict[str, Any]] = list(osm_res.get("surrounding_zones") or [])
@@ -792,6 +841,10 @@ async def lookup_multi_source_planning(
         "index_version": fast_planning_index._version,
         "province_code": province.province_code,
         "province_name": province.name_vi,
+        "road_name": resolved_road_name,
+        "road_distance_m": resolved_road_dist,
+        "ward_name": resolved_ward_name,
+        "nearby_streets": nearby_streets_merged,
         "wgs84": local_ram["wgs84"],
         "vn2000": local_ram["vn2000"],
         "spatial_index": local_ram["spatial_index"],
@@ -916,20 +969,9 @@ async def fetch_viewport_planning_zones(
             "geometry": {"type": "Polygon", "coordinates": [ring]},
         })
 
-    # 2 & 3. Run Live OSM Vector Viewport Scan + (if TP.HCM) 5-point Official Sở TN&MT GeoServer sample in parallel!
+    # 2 & 3. Run Shared Cached OSM Vector Viewport Scan + (if TP.HCM) 5-point Official Sở TN&MT GeoServer sample in parallel!
     async with httpx.AsyncClient(follow_redirects=True, verify=False) as client:
-        osm_bbox_str = f"{min_lng:.6f},{min_lat:.6f},{max_lng:.6f},{max_lat:.6f}"
-
-        async def _load_osm_vp() -> dict[str, Any] | None:
-            try:
-                r = await client.get(OSM_MAP_API_URL, params={"bbox": osm_bbox_str}, headers=_HTTP_HEADERS, timeout=4.2)
-                if r.status_code == 200 and "json" in r.headers.get("content-type", "").lower():
-                    return r.json()
-            except Exception:
-                pass
-            return None
-
-        tasks: list[Any] = [_load_osm_vp()]
+        tasks: list[Any] = [fetch_osm_map_raw_cached(lat, lng, eff_r)]
         if _is_in_hcm_geoserver_bounds(lat, lng):
             sample_pts = [
                 (lat, lng),
