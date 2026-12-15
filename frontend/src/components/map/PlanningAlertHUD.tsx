@@ -1,8 +1,11 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  Bookmark,
+  BookmarkCheck,
   BookOpen,
   CheckCircle2,
   ExternalLink,
@@ -14,15 +17,20 @@ import {
   Zap,
 } from "lucide-react";
 
+import { diachinhApi } from "@/lib/api-client";
 import { useMapStore } from "@/store/useMapStore";
 
 export function PlanningAlertHUD() {
+  const qc = useQueryClient();
+  const [savedKey, setSavedKey] = useState<string | null>(null);
   const {
     fastPlanningResult,
     isCheckingPlanning,
     alertBannerDismissed,
     setAlertBannerDismissed,
     setInspectorTab,
+    locatedLocality,
+    selectedStreet,
     measureMode,
   } = useMapStore();
 
@@ -192,14 +200,59 @@ export function PlanningAlertHUD() {
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => setInspectorTab("planning")}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0D2542] hover:bg-[#173A63] text-[#FFF6BC] text-[10.5px] font-bold cursor-pointer"
-          >
-            <BookOpen className="w-3 h-3" />
-            Xem báo cáo &amp; giải mã
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={async () => {
+                const key = `${fastPlanningResult.wgs84.lat.toFixed(5)}:${fastPlanningResult.wgs84.lng.toFixed(5)}`;
+                const placeTitle =
+                  selectedStreet?.name ||
+                  locatedLocality?.queryLabel ||
+                  primary_zone?.zone_name ||
+                  `Vị trí ${province_name}`;
+                await diachinhApi.saveLocationHistory({
+                  province_code: fastPlanningResult.province_code,
+                  province_name: fastPlanningResult.province_name,
+                  place_title: placeTitle,
+                  place_subtitle: primary_zone
+                    ? `${primary_zone.land_use.land_code} — ${primary_zone.land_use.short_meaning}`
+                    : `VN-2000 (${vn2000.x_northing.toFixed(0)}, ${vn2000.y_easting.toFixed(0)}) · Chưa công khai QH`,
+                  place_type: selectedStreet ? "STREET" : locatedLocality ? "WARD_2025" : "POINT",
+                  lat: fastPlanningResult.wgs84.lat,
+                  lng: fastPlanningResult.wgs84.lng,
+                  zoom: 16,
+                  vn2000_x: vn2000.x_northing,
+                  vn2000_y: vn2000.y_easting,
+                  central_meridian_deg: vn2000.central_meridian_deg,
+                  planning_alert_level: fastPlanningResult.alert_level,
+                  planning_land_code: primary_zone?.land_use.land_code ?? null,
+                  is_pinned: true,
+                });
+                setSavedKey(key);
+                qc.invalidateQueries({ queryKey: ["location-history"] });
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFF6BC] hover:bg-[#FCEB8A] border border-[#0D2542] text-[10.5px] font-extrabold text-[#0D2542] cursor-pointer"
+            >
+              {savedKey === `${fastPlanningResult.wgs84.lat.toFixed(5)}:${fastPlanningResult.wgs84.lng.toFixed(5)}` ? (
+                <>
+                  <BookmarkCheck className="w-3 h-3 text-[#059669]" /> Đã lưu
+                </>
+              ) : (
+                <>
+                  <Bookmark className="w-3 h-3" /> Lưu lịch sử
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setInspectorTab("planning")}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0D2542] hover:bg-[#173A63] text-[#FFF6BC] text-[10.5px] font-bold cursor-pointer"
+            >
+              <BookOpen className="w-3 h-3" />
+              Giải mã
+            </button>
+          </div>
         </div>
       </div>
     </div>

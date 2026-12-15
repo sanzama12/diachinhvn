@@ -202,13 +202,20 @@ def _score_candidate(
 
     is_admin_query = any(
         query_norm.startswith(p)
-        for p in ("thanh pho ", "tp ", "quan ", "huyen ", "thi xa ", "phuong ", "xa ", "thi tran ")
+        for p in ("thanh pho ", "tp ", "quan ", "huyen ", "thi xa ", "phuong ", "xa ", "thi tran ", "dac khu ")
     )
+    geom_type = str((cand.get("boundary_geojson") or {}).get("type") or "")
+    is_poly_boundary = geom_type in ("Polygon", "MultiPolygon")
+
     if is_admin_query:
-        if osm_class in ("boundary", "place") or place_type in _ADMIN_PLACE_TYPES:
-            score += 65.0
-        elif place_type in _MINOR_POI_TYPES or osm_class in ("highway", "building", "shop", "amenity"):
-            score -= 35.0
+        if is_poly_boundary and (osm_class in ("boundary", "place") or place_type in _ADMIN_PLACE_TYPES):
+            score += 155.0
+        elif osm_class in ("boundary", "place") or place_type in _ADMIN_PLACE_TYPES:
+            score += 75.0
+        elif place_type in _MINOR_POI_TYPES or osm_class in ("highway", "building", "shop", "amenity", "railway"):
+            score -= 65.0
+    elif is_poly_boundary:
+        score += 20.0
 
     # Primary query token match (first comma segment is the exact target place!)
     target_part = stripped_norm.split(",")[0].strip() if stripped_norm else query_norm
@@ -313,7 +320,10 @@ async def _query_nominatim(
     *,
     bbox: tuple[float, float, float, float] | None = None,
     bounded: bool = False,
-    limit: int = 5,
+    limit: int = 8,
+    include_polygon: bool = True,
+    polygon_threshold: float = 0.0005,
+    timeout_s: float = 3.5,
 ) -> list[dict[str, Any]]:
     params: dict[str, str] = {
         "q": query,
@@ -322,6 +332,9 @@ async def _query_nominatim(
         "limit": str(limit),
         "addressdetails": "1",
     }
+    if include_polygon:
+        params["polygon_geojson"] = "1"
+        params["polygon_threshold"] = str(polygon_threshold)
     if bbox is not None:
         min_lng, min_lat, max_lng, max_lat = bbox
         params["viewbox"] = f"{min_lng - 0.15:.4f},{max_lat + 0.15:.4f},{max_lng + 0.15:.4f},{min_lat - 0.15:.4f}"
@@ -329,7 +342,7 @@ async def _query_nominatim(
             params["bounded"] = "1"
 
     try:
-        resp = await client.get(NOMINATIM_SEARCH_URL, params=params, headers=_HTTP_HEADERS, timeout=3.0)
+        resp = await client.get(NOMINATIM_SEARCH_URL, params=params, headers=_HTTP_HEADERS, timeout=timeout_s)
         if resp.status_code != 200:
             return []
         items = resp.json()
@@ -351,16 +364,23 @@ async def _query_nominatim(
             if bb_raw and len(bb_raw) == 4
             else None
         )
+        raw_gj = item.get("geojson")
+        boundary_gj = (
+            raw_gj
+            if isinstance(raw_gj, dict) and raw_gj.get("type") in ("Polygon", "MultiPolygon")
+            else None
+        )
         out.append({
             "name": str(item.get("name") or "").strip() or str(item.get("display_name", "")).split(",")[0],
             "display_name": str(item.get("display_name") or query),
             "place_type": str(item.get("type") or item.get("addresstype") or "administrative"),
-            "osm_class": str(item.get("class") or item.get("category") or ""),
+            "osm_class": str(item.get("category") or item.get("class") or ""),
             "lat": round(lat, 7),
             "lng": round(lng, 7),
             "bbox": norm_bbox,
+            "boundary_geojson": boundary_gj,
             "engine": "nominatim",
-            "source": "OpenStreetMap Nominatim Geocoder",
+            "source": "OpenStreetMap 2025/2026 Boundary & Geocoder",
         })
     return out
 
@@ -557,7 +577,7 @@ async def locate_locality_in_province(province_code: str, place_query: str) -> d
     """
     province = get_province_by_code(province_code)
     q_clean = place_query.strip()
-    cache_key = f"osm:locate:v2:{province.province_code}:{normalize_vi_text(q_clean)}"
+    cache_key = f"osm:locate:v3:{province.province_code}:{normalize_vi_text(q_clean)}"
 
     async def _geocode() -> dict[str, Any]:
         variants = _build_query_variants(q_clean, province)
@@ -569,26 +589,32 @@ async def locate_locality_in_province(province_code: str, place_query: str) -> d
 
         candidates: list[dict[str, Any]] = []
         async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
-            # Wave 1: Race fast Komoot Photon + OSM Nominatim (bounded to province bbox)
-            # Crucially include the stripped core place name (e.g. "Vũng Tàu", "Phú Quốc") because
-            # OpenStreetMap has already migrated many districts to post-2025 names ("Đặc khu Phú Quốc", "Phường Vũng Tàu")!
+            # Wave 1: Query official 2025/2026 OSM boundaries FIRST (with exact Vietnamese ward/commune name)
+            # plus stripped core name bounded to province + fast Photon fallback!
             primary_q = variants[0]
-            alt_q = variants[1] if len(variants) > 1 else primary_q
             core_place = _strip_admin_prefixes(q_clean.split(",")[0]).strip()
             tasks = [
-                _query_nominatim(client, primary_q, bbox=province.bbox, bounded=True, limit=5),
+                _query_nominatim(client, primary_q, bbox=province.bbox, bounded=True, limit=8, include_polygon=True),
                 _query_photon(
                     client,
-                    core_place or alt_q,
+                    q_clean,
                     bias_lat=province.centroid_lat,
                     bias_lng=province.centroid_lng,
                     bbox=province.bbox,
                     limit=6,
                 ),
             ]
-            if core_place and normalize_vi_text(core_place) != normalize_vi_text(primary_q):
+            # Also query exact raw ward/place name bounded inside province bbox (critical for 2025 new wards
+            # like "Phường Vũng Tàu", "Đặc khu Phú Quốc", "Phường Xuân Hương - Đà Lạt"!)
+            if normalize_vi_text(q_clean) != normalize_vi_text(primary_q):
                 tasks.append(
-                    _query_nominatim(client, f"{core_place}, Việt Nam", bbox=province.bbox, bounded=True, limit=5)
+                    _query_nominatim(client, q_clean, bbox=province.bbox, bounded=True, limit=8, include_polygon=True)
+                )
+            elif core_place and normalize_vi_text(core_place) != normalize_vi_text(primary_q):
+                tasks.append(
+                    _query_nominatim(
+                        client, f"{core_place}, Việt Nam", bbox=province.bbox, bounded=True, limit=6, include_polygon=True
+                    )
                 )
 
             wave1 = await asyncio.gather(*tasks, return_exceptions=True)
@@ -623,21 +649,23 @@ async def locate_locality_in_province(province_code: str, place_query: str) -> d
                 else -999.0
             )
 
-            # Wave 2: If no strong in-province hit yet, try legacy province variants + nation-wide Photon/Nominatim
-            if best_w1_score < 120.0:
+            # Wave 2: If no strong in-province hit yet, try legacy province variants + nation-wide search
+            if best_w1_score < 160.0:
                 wave2_tasks = [
-                    _query_nominatim(client, v, bbox=province.bbox, bounded=False, limit=5)
+                    _query_nominatim(client, v, bbox=province.bbox, bounded=False, limit=6, include_polygon=True)
                     for v in variants[1:4]
                 ]
-                wave2_tasks.append(
-                    _query_photon(
-                        client,
-                        f"{q_clean}, Việt Nam",
-                        bias_lat=province.centroid_lat,
-                        bias_lng=province.centroid_lng,
-                        limit=6,
+                if core_place:
+                    wave2_tasks.append(
+                        _query_nominatim(
+                            client,
+                            f"{core_place}, Việt Nam",
+                            bbox=province.bbox,
+                            bounded=True,
+                            limit=6,
+                            include_polygon=True,
+                        )
                     )
-                )
                 wave2 = await asyncio.gather(*wave2_tasks, return_exceptions=True)
                 for res in wave2:
                     if isinstance(res, list):
@@ -670,6 +698,7 @@ async def locate_locality_in_province(province_code: str, place_query: str) -> d
                 "lat": round(lat, 7),
                 "lng": round(lng, 7),
                 "bbox": best.get("bbox"),
+                "boundary_geojson": best.get("boundary_geojson"),
                 "recommended_zoom": rec_zoom,
                 "resolved_province_code": resolved_prov.province_code,
                 "resolved_province_name": resolved_prov.name_vi,
@@ -682,7 +711,7 @@ async def locate_locality_in_province(province_code: str, place_query: str) -> d
                     "quadkey_l16": latlng_to_quadkey(lat, lng, 16),
                     "h3_res8": latlng_to_h3_cell(lat, lng, 8),
                 },
-                "source": str(best.get("source", "Multi-Engine Geocoder")),
+                "source": str(best.get("source", "OpenStreetMap 2025/2026 Boundary & Geocoder")),
             }
 
         # Honest fallback to province centroid if not found on any map source
@@ -694,6 +723,7 @@ async def locate_locality_in_province(province_code: str, place_query: str) -> d
             "lat": province.centroid_lat,
             "lng": province.centroid_lng,
             "bbox": list(province.bbox),
+            "boundary_geojson": None,
             "recommended_zoom": 12,
             "resolved_province_code": province.province_code,
             "resolved_province_name": province.name_vi,
@@ -779,7 +809,8 @@ async def suggest_locations(
             _query_nominatim(
                 client,
                 f"{q}, Việt Nam",
-                limit=5,
+                limit=6,
+                include_polygon=False,
             ),
             return_exceptions=True,
         )
@@ -849,3 +880,48 @@ async def suggest_locations(
         spatial_cache.invalidate_prefix(cache_key)
         spatial_cache.get_or_compute(cache_key, 3600, lambda: final)
     return final
+
+
+async def fetch_province_boundary(province_code: str) -> dict[str, Any]:
+    """Fetch the real 2025/2026 administrative GeoJSON boundary polygon for any of Vietnam's 34 provinces."""
+    province = get_province_by_code(province_code)
+    cache_key = f"osm:prov_boundary:v1:{province.province_code}"
+    cached, hit = spatial_cache.get_or_compute(cache_key, 86400 * 7, lambda: None)
+    if hit and cached is not None:
+        return cached
+
+    boundary_geojson: dict[str, Any] | None = None
+    bbox: list[float] = list(province.bbox)
+    async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
+        hits = await _query_nominatim(
+            client,
+            f"{province.name_vi}, Việt Nam",
+            bbox=province.bbox,
+            bounded=False,
+            limit=5,
+            include_polygon=True,
+            polygon_threshold=0.005,
+            timeout_s=6.5,
+        )
+        poly_hits = [
+            h
+            for h in hits
+            if h.get("boundary_geojson") and h.get("osm_class") in ("boundary", "place")
+        ]
+        chosen = poly_hits[0] if poly_hits else (hits[0] if hits else None)
+        if chosen and chosen.get("boundary_geojson"):
+            boundary_geojson = chosen["boundary_geojson"]
+            if chosen.get("bbox"):
+                bbox = chosen["bbox"]
+
+    result = {
+        "province_code": province.province_code,
+        "province_name": province.name_vi,
+        "bbox": bbox,
+        "boundary_geojson": boundary_geojson,
+        "source": "OpenStreetMap 2025/2026 Official 34-Province Boundary",
+    }
+    if boundary_geojson:
+        spatial_cache.invalidate_prefix(cache_key)
+        spatial_cache.get_or_compute(cache_key, 86400 * 7, lambda: result)
+    return result

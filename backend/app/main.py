@@ -17,7 +17,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from .api.v1 import admin, auth, gis, market_legal, provinces
+from .api.v1 import admin, auth, gis, history, market_legal, provinces
 from .core.config import settings
 
 app = FastAPI(
@@ -78,4 +78,5 @@ app.include_router(auth.router, prefix=settings.api_prefix)
 app.include_router(provinces.router, prefix=settings.api_prefix)
 app.include_router(gis.router, prefix=settings.api_prefix)
 app.include_router(market_legal.router, prefix=settings.api_prefix)
+app.include_router(history.router, prefix=settings.api_prefix)
 app.include_router(admin.router, prefix=settings.api_prefix)

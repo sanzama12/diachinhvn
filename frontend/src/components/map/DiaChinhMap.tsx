@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import maplibregl from "maplibre-gl";
 
 import { diachinhApi } from "@/lib/api-client";
@@ -38,9 +39,9 @@ function getBasemapConfig(mode: BasemapMode): { tiles: string[]; maxzoom: number
   }
   if (mode === "clarity") {
     return {
-      tiles: ["https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+      tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
       maxzoom: 19,
-      attribution: "© Esri World Imagery Clarity (Maxar) · DiaChinhVN Pro",
+      attribution: "© Esri World Imagery Latest 2026 (Maxar Vivid) · DiaChinhVN Pro",
     };
   }
   if (mode === "satellite") {
@@ -52,7 +53,7 @@ function getBasemapConfig(mode: BasemapMode): { tiles: string[]; maxzoom: number
         "https://mt3.google.com/vt/lyrs=s&scale=2&hl=vi&x={x}&y={y}&z={z}",
       ],
       maxzoom: 21,
-      attribution: "© Google Satellite 2x Retina · DiaChinhVN Pro",
+      attribution: "© Google Satellite 2026 2x Retina · DiaChinhVN Pro",
     };
   }
   if (mode === "hybrid") {
@@ -64,18 +65,13 @@ function getBasemapConfig(mode: BasemapMode): { tiles: string[]; maxzoom: number
         "https://mt3.google.com/vt/lyrs=y&scale=2&hl=vi&x={x}&y={y}&z={z}",
       ],
       maxzoom: 21,
-      attribution: "© Google Hybrid 2x Retina · OpenStreetMap · DiaChinhVN Pro",
+      attribution: "© Google Hybrid 2026 2x Retina · OSM 2025/2026 · DiaChinhVN Pro",
     };
   }
   return {
-    tiles: [
-      "https://mt0.google.com/vt/lyrs=m&scale=2&hl=vi&x={x}&y={y}&z={z}",
-      "https://mt1.google.com/vt/lyrs=m&scale=2&hl=vi&x={x}&y={y}&z={z}",
-      "https://mt2.google.com/vt/lyrs=m&scale=2&hl=vi&x={x}&y={y}&z={z}",
-      "https://mt3.google.com/vt/lyrs=m&scale=2&hl=vi&x={x}&y={y}&z={z}",
-    ],
-    maxzoom: 21,
-    attribution: "© Google Maps 2x Retina · DiaChinhVN Pro",
+    tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+    maxzoom: 19,
+    attribution: "© OpenStreetMap Live 2026 (Ranh giới & Đường mới 2025–2026) · DiaChinhVN Pro",
   };
 }
 
@@ -87,6 +83,7 @@ interface DiaChinhMapProps {
 }
 
 export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhMapProps) {
+  const qc = useQueryClient();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
@@ -96,6 +93,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const {
     selectedProvince,
+    activeBoundaryGeoJson,
     basemapMode,
     is3DMode,
     isHdEnhanced,
@@ -204,6 +202,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             maxzoom: 15,
           },
           "zoning-src": { type: "geojson", data: EMPTY_FC },
+          "admin-boundary-src": { type: "geojson", data: EMPTY_FC },
           "heat-src": { type: "geojson", data: EMPTY_FC },
           "streets-src": { type: "geojson", data: EMPTY_FC },
           "selected-street-src": { type: "geojson", data: EMPTY_FC },
@@ -258,6 +257,25 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             type: "line",
             source: "zoning-src",
             paint: { "line-color": "#0D2542", "line-width": 1.3, "line-opacity": 0.8 },
+          },
+          // Official 2025/2026 Administrative Boundary Polygon (34 Provinces & 3,321 Wards)
+          {
+            id: "admin-boundary-fill",
+            type: "fill",
+            source: "admin-boundary-src",
+            paint: { "fill-color": "#6CB7EC", "fill-opacity": 0.14 },
+          },
+          {
+            id: "admin-boundary-casing",
+            type: "line",
+            source: "admin-boundary-src",
+            paint: { "line-color": "#FFFFFF", "line-width": 5, "line-opacity": 0.9 },
+          },
+          {
+            id: "admin-boundary-line",
+            type: "line",
+            source: "admin-boundary-src",
+            paint: { "line-color": "#0D2542", "line-width": 2.4, "line-dasharray": [3, 1.5] },
           },
           // H3 Heat Index
           {
@@ -554,6 +572,27 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
       try {
         const res = await diachinhApi.inspectPoint(lat, lng, state.selectedProvince.province_code);
         setInspectedPoint(res);
+        // Auto-save inspected satellite point to persistent user history
+        const title =
+          res.address.road ||
+          res.address.ward_or_suburb ||
+          `Điểm VN-2000 (${res.vn2000.x_northing.toFixed(0)}, ${res.vn2000.y_easting.toFixed(0)})`;
+        diachinhApi
+          .saveLocationHistory({
+            province_code: res.province_code,
+            province_name: res.province_name,
+            place_title: title,
+            place_subtitle: res.address.display_name,
+            place_type: "POINT",
+            lat: res.wgs84.lat,
+            lng: res.wgs84.lng,
+            zoom: Math.max(16, Math.round(map.getZoom())),
+            vn2000_x: res.vn2000.x_northing,
+            vn2000_y: res.vn2000.y_easting,
+            central_meridian_deg: res.vn2000.central_meridian_deg,
+          })
+          .then(() => qc.invalidateQueries({ queryKey: ["location-history"] }))
+          .catch(() => {});
       } catch {
         // Ignore hiccup
       } finally {
@@ -696,6 +735,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     const map = mapRef.current;
     if (!flyToTarget || !map) return;
 
+    map.resize();
     map.stop();
 
     const bb = flyToTarget.bbox;
@@ -704,16 +744,16 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
       const lngSpan = Math.abs(maxLng - minLng);
       const latSpan = Math.abs(maxLat - minLat);
       const span = Math.max(lngSpan, latSpan);
-      if (Number.isFinite(span) && span > 0.002 && span < 4.5) {
+      if (Number.isFinite(span) && span > 0.0004 && span < 5.0) {
         map.fitBounds(
           [
             [minLng, minLat],
             [maxLng, maxLat],
           ],
           {
-            padding: { top: 90, bottom: 72, left: 68, right: 68 },
+            padding: { top: 96, bottom: 76, left: 72, right: 72 },
             maxZoom: flyToTarget.zoom,
-            duration: 500,
+            duration: 480,
             essential: true,
           }
         );
@@ -724,7 +764,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     map.flyTo({
       center: [flyToTarget.lng, flyToTarget.lat],
       zoom: flyToTarget.zoom,
-      duration: 480,
+      duration: 450,
       curve: 1.15,
       essential: true,
     });
@@ -754,6 +794,22 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
                 properties: { zoning_id: z.zoning_id, hex_color: z.hex_color, land_code: z.land_code },
                 geometry: { type: "Polygon", coordinates: [z.wgs84_ring] },
               })),
+            }
+          : EMPTY_FC
+      );
+
+      setGeo(
+        "admin-boundary-src",
+        activeBoundaryGeoJson
+          ? {
+              type: "FeatureCollection",
+              features: [
+                {
+                  type: "Feature",
+                  properties: {},
+                  geometry: activeBoundaryGeoJson,
+                },
+              ],
             }
           : EMPTY_FC
       );
@@ -870,17 +926,23 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
           : EMPTY_FC
       );
 
-      const pinInfo = inspectedPoint
+      const pinInfo = selectedStreet
         ? {
-            lng: inspectedPoint.wgs84.lng,
-            lat: inspectedPoint.wgs84.lat,
-            label:
-              inspectedPoint.address.road ||
-              `X ${inspectedPoint.vn2000.x_northing.toFixed(0)} · Y ${inspectedPoint.vn2000.y_easting.toFixed(0)}`,
+            lng: selectedStreet.center_lng,
+            lat: selectedStreet.center_lat,
+            label: `${selectedStreet.name} (${selectedStreet.road_class_vi})`,
           }
-        : locatedLocality
-          ? { lng: locatedLocality.lng, lat: locatedLocality.lat, label: locatedLocality.queryLabel }
-          : null;
+        : inspectedPoint
+          ? {
+              lng: inspectedPoint.wgs84.lng,
+              lat: inspectedPoint.wgs84.lat,
+              label:
+                inspectedPoint.address.road ||
+                `X ${inspectedPoint.vn2000.x_northing.toFixed(0)} · Y ${inspectedPoint.vn2000.y_easting.toFixed(0)}`,
+            }
+          : locatedLocality
+            ? { lng: locatedLocality.lng, lat: locatedLocality.lat, label: locatedLocality.queryLabel }
+            : null;
 
       setGeo(
         "focus-pin-src",
@@ -968,6 +1030,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     else map.once("load", updateAllSources);
   }, [
     zoningPolygons,
+    activeBoundaryGeoJson,
     heatMetrics,
     microExplore,
     selectedStreet,

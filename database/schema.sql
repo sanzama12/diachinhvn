@@ -371,6 +371,34 @@ CREATE TABLE IF NOT EXISTS admin_audit_logs (
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON admin_audit_logs (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_actor ON admin_audit_logs (actor_user_id, created_at DESC);
 
+-- Lịch sử tra cứu & Vị trí đã ghim của từng người dùng
+CREATE TABLE IF NOT EXISTS location_history (
+    history_id           UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id              UUID NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    province_code        VARCHAR(12) NOT NULL REFERENCES provinces_34(province_code),
+    province_name        VARCHAR(120) NOT NULL,
+    place_title          VARCHAR(240) NOT NULL,
+    place_subtitle       TEXT,
+    place_type           VARCHAR(24) NOT NULL DEFAULT 'LOCATION',
+    lat                  DOUBLE PRECISION NOT NULL,
+    lng                  DOUBLE PRECISION NOT NULL,
+    zoom                 SMALLINT NOT NULL DEFAULT 15,
+    bbox_json            JSONB,
+    boundary_geojson     JSONB,
+    vn2000_x             DOUBLE PRECISION,
+    vn2000_y             DOUBLE PRECISION,
+    central_meridian_deg DOUBLE PRECISION,
+    planning_alert_level VARCHAR(32),
+    planning_land_code   VARCHAR(12),
+    is_pinned            BOOLEAN NOT NULL DEFAULT FALSE,
+    note                 TEXT,
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_location_history_user_updated
+    ON location_history (user_id, is_pinned DESC, updated_at DESC);
+
 -- ----------------------------------------------------------------------------
 -- 10. HÀM KHÔNG GIAN POSTGIS: CHỒNG LẤN QUY HOẠCH (SPATIAL OVERLAY ENGINE)
 -- Tính diện tích (m²) & tỷ lệ (%) chính xác trên hệ chiếu phẳng cục bộ

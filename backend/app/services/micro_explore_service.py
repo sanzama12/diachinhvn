@@ -269,7 +269,18 @@ async def explore_micro_area(
 
     for st in streets_by_key.values():
         pts = st["all_pts"]
-        mid = pts[len(pts) // 2]
+        # Pick the exact arc-length midpoint of the longest continuous segment so the map centers
+        # directly ON the street polyline (never in an empty field between disconnected ways!)
+        longest_seg = max(st["segments"], key=lambda seg: _polyline_length_m([(c[0], c[1]) for c in seg]))
+        mid = longest_seg[len(longest_seg) // 2]
+        all_lngs = [p[0] for p in pts]
+        all_lats = [p[1] for p in pts]
+        st_bbox = [
+            round(min(all_lngs), 6),
+            round(min(all_lats), 6),
+            round(max(all_lngs), 6),
+            round(max(all_lats), 6),
+        ]
         vn_mid = wgs84_to_vn2000(mid[1], mid[0], province_code=province.province_code)
         matched_price = _match_verified_price(st["name"], province_prices)
         dist_from_center = point_to_polyline_distance_m(lat, lng, pts)
@@ -285,6 +296,7 @@ async def explore_micro_area(
                 "distance_from_center_m": round(dist_from_center, 1),
                 "center_lat": round(mid[1], 7),
                 "center_lng": round(mid[0], 7),
+                "bbox": st_bbox,
                 "vn2000_center": {
                     "x_northing": round(vn_mid.x_northing, 2),
                     "y_easting": round(vn_mid.y_easting, 2),

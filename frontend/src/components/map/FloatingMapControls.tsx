@@ -117,12 +117,12 @@ export function FloatingMapControls() {
 
   const basemapLabel =
     basemapMode === "hybrid"
-      ? "Hybrid 2x"
+      ? "Hybrid 2026"
       : basemapMode === "satellite"
-        ? "Vệ tinh 2x"
+        ? "Vệ tinh 2026"
         : basemapMode === "clarity"
-          ? "Maxar HD"
-          : "Bản đồ 2x";
+          ? "Maxar 2026"
+          : "OSM Live 2026";
 
   return (
     <>
@@ -248,10 +248,10 @@ export function FloatingMapControls() {
           <div className="grid grid-cols-2 gap-1.5">
             {(
               [
-                { id: "hybrid", label: "Hybrid 2x HD" },
-                { id: "satellite", label: "Vệ tinh 2x HD" },
-                { id: "clarity", label: "Maxar Clarity" },
-                { id: "roadmap", label: "Đường phố 2x" },
+                { id: "hybrid", label: "Hybrid 2026 2x" },
+                { id: "satellite", label: "Vệ tinh 2026 2x" },
+                { id: "clarity", label: "Maxar Vivid 2026" },
+                { id: "roadmap", label: "OSM Live 2026" },
               ] as const
             ).map((bm) => (
               <button

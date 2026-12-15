@@ -223,6 +223,33 @@ class DiaChinhRepository:
                     payload_json TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS location_history (
+                    history_id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    province_code TEXT NOT NULL,
+                    province_name TEXT NOT NULL,
+                    place_title TEXT NOT NULL,
+                    place_subtitle TEXT,
+                    place_type TEXT NOT NULL DEFAULT 'LOCATION',
+                    lat REAL NOT NULL,
+                    lng REAL NOT NULL,
+                    zoom INTEGER NOT NULL DEFAULT 15,
+                    bbox_json TEXT,
+                    boundary_geojson_json TEXT,
+                    vn2000_x REAL,
+                    vn2000_y REAL,
+                    central_meridian_deg REAL,
+                    planning_alert_level TEXT,
+                    planning_land_code TEXT,
+                    is_pinned INTEGER NOT NULL DEFAULT 0,
+                    note TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_location_history_user_updated
+                    ON location_history (user_id, is_pinned DESC, updated_at DESC);
                 """
             )
 
@@ -1097,6 +1124,241 @@ class DiaChinhRepository:
                 }
                 for r in rows
             ]
+
+    # ------------------------------------------------------------------
+    # Persistent Per-User Location & Inspection History
+    # ------------------------------------------------------------------
+    def _row_to_history(self, r: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "history_id": r["history_id"],
+            "user_id": r["user_id"],
+            "province_code": r["province_code"],
+            "province_name": r["province_name"],
+            "place_title": r["place_title"],
+            "place_subtitle": r["place_subtitle"],
+            "place_type": r["place_type"],
+            "lat": float(r["lat"]),
+            "lng": float(r["lng"]),
+            "zoom": int(r["zoom"]),
+            "bbox": json.loads(r["bbox_json"]) if r["bbox_json"] else None,
+            "boundary_geojson": json.loads(r["boundary_geojson_json"]) if r["boundary_geojson_json"] else None,
+            "vn2000_x": float(r["vn2000_x"]) if r["vn2000_x"] is not None else None,
+            "vn2000_y": float(r["vn2000_y"]) if r["vn2000_y"] is not None else None,
+            "central_meridian_deg": float(r["central_meridian_deg"]) if r["central_meridian_deg"] is not None else None,
+            "planning_alert_level": r["planning_alert_level"],
+            "planning_land_code": r["planning_land_code"],
+            "is_pinned": bool(r["is_pinned"]),
+            "note": r["note"],
+            "created_at": r["created_at"],
+            "updated_at": r["updated_at"],
+        }
+
+    def list_location_history(
+        self,
+        user_id: str,
+        *,
+        pinned_only: bool = False,
+        q: str | None = None,
+        limit: int = 60,
+    ) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if pinned_only:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM location_history
+                    WHERE user_id = ? AND is_pinned = 1
+                    ORDER BY updated_at DESC
+                    LIMIT ?
+                    """,
+                    (user_id, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM location_history
+                    WHERE user_id = ?
+                    ORDER BY is_pinned DESC, updated_at DESC
+                    LIMIT ?
+                    """,
+                    (user_id, limit),
+                ).fetchall()
+            items = [self._row_to_history(r) for r in rows]
+            if q and q.strip():
+                needle = q.strip().lower()
+                items = [
+                    it
+                    for it in items
+                    if needle in (it["place_title"] or "").lower()
+                    or needle in (it["place_subtitle"] or "").lower()
+                    or needle in (it["province_name"] or "").lower()
+                    or needle in (it["note"] or "").lower()
+                ]
+            return items
+
+    def save_location_history(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        now = _utc_now()
+        lat = round(float(payload["lat"]), 7)
+        lng = round(float(payload["lng"]), 7)
+        title = str(payload["place_title"]).strip()
+
+        with self._connect() as conn:
+            # Smart dedup: if user already saved this same place (within ~60m + same title), bump it to top!
+            existing = conn.execute(
+                """
+                SELECT * FROM location_history
+                WHERE user_id = ?
+                  AND LOWER(place_title) = LOWER(?)
+                  AND ABS(lat - ?) < 0.0006
+                  AND ABS(lng - ?) < 0.0006
+                LIMIT 1
+                """,
+                (user_id, title, lat, lng),
+            ).fetchone()
+
+            if existing:
+                new_pinned = 1 if (payload.get("is_pinned") or existing["is_pinned"]) else 0
+                new_note = payload["note"] if payload.get("note") is not None else existing["note"]
+                new_alert = payload.get("planning_alert_level") or existing["planning_alert_level"]
+                new_code = payload.get("planning_land_code") or existing["planning_land_code"]
+                new_bbox_json = json.dumps(payload["bbox"]) if payload.get("bbox") else existing["bbox_json"]
+                new_boundary_json = (
+                    json.dumps(payload["boundary_geojson"])
+                    if payload.get("boundary_geojson")
+                    else existing["boundary_geojson_json"]
+                )
+                conn.execute(
+                    """
+                    UPDATE location_history
+                    SET place_subtitle = ?, zoom = ?, bbox_json = ?, boundary_geojson_json = ?,
+                        planning_alert_level = ?, planning_land_code = ?,
+                        is_pinned = ?, note = ?, updated_at = ?
+                    WHERE history_id = ?
+                    """,
+                    (
+                        payload.get("place_subtitle") or existing["place_subtitle"],
+                        int(payload.get("zoom") or existing["zoom"]),
+                        new_bbox_json,
+                        new_boundary_json,
+                        new_alert,
+                        new_code,
+                        new_pinned,
+                        new_note,
+                        now,
+                        existing["history_id"],
+                    ),
+                )
+                row = conn.execute(
+                    "SELECT * FROM location_history WHERE history_id = ?",
+                    (existing["history_id"],),
+                ).fetchone()
+                return self._row_to_history(row)
+
+            history_id = str(uuid.uuid4())
+            conn.execute(
+                """
+                INSERT INTO location_history (
+                    history_id, user_id, province_code, province_name, place_title, place_subtitle,
+                    place_type, lat, lng, zoom, bbox_json, boundary_geojson_json,
+                    vn2000_x, vn2000_y, central_meridian_deg,
+                    planning_alert_level, planning_land_code, is_pinned, note, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    history_id,
+                    user_id,
+                    str(payload["province_code"]).upper(),
+                    str(payload["province_name"]),
+                    title,
+                    payload.get("place_subtitle"),
+                    str(payload.get("place_type", "LOCATION")).upper(),
+                    lat,
+                    lng,
+                    int(payload.get("zoom", 15)),
+                    json.dumps(payload["bbox"]) if payload.get("bbox") else None,
+                    json.dumps(payload["boundary_geojson"]) if payload.get("boundary_geojson") else None,
+                    payload.get("vn2000_x"),
+                    payload.get("vn2000_y"),
+                    payload.get("central_meridian_deg"),
+                    payload.get("planning_alert_level"),
+                    payload.get("planning_land_code"),
+                    1 if payload.get("is_pinned") else 0,
+                    payload.get("note"),
+                    now,
+                    now,
+                ),
+            )
+            # Keep history table tidy per user (cap unpinned items to 120 newest)
+            conn.execute(
+                """
+                DELETE FROM location_history
+                WHERE user_id = ? AND is_pinned = 0 AND history_id NOT IN (
+                    SELECT history_id FROM location_history
+                    WHERE user_id = ? AND is_pinned = 0
+                    ORDER BY updated_at DESC LIMIT 120
+                )
+                """,
+                (user_id, user_id),
+            )
+            row = conn.execute(
+                "SELECT * FROM location_history WHERE history_id = ?",
+                (history_id,),
+            ).fetchone()
+            return self._row_to_history(row)
+
+    def update_location_history(
+        self,
+        user_id: str,
+        history_id: str,
+        *,
+        is_pinned: bool | None = None,
+        note: str | None = None,
+    ) -> dict[str, Any] | None:
+        now = _utc_now()
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT * FROM location_history WHERE history_id = ? AND user_id = ?",
+                (history_id, user_id),
+            ).fetchone()
+            if not existing:
+                return None
+            conn.execute(
+                """
+                UPDATE location_history
+                SET is_pinned = ?, note = ?, updated_at = ?
+                WHERE history_id = ? AND user_id = ?
+                """,
+                (
+                    int(is_pinned) if is_pinned is not None else int(existing["is_pinned"]),
+                    note if note is not None else existing["note"],
+                    now,
+                    history_id,
+                    user_id,
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM location_history WHERE history_id = ?",
+                (history_id,),
+            ).fetchone()
+            return self._row_to_history(row)
+
+    def delete_location_history(self, user_id: str, history_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM location_history WHERE history_id = ? AND user_id = ?",
+                (history_id, user_id),
+            )
+            return cur.rowcount > 0
+
+    def clear_location_history(self, user_id: str, *, include_pinned: bool = False) -> int:
+        with self._connect() as conn:
+            if include_pinned:
+                cur = conn.execute("DELETE FROM location_history WHERE user_id = ?", (user_id,))
+            else:
+                cur = conn.execute(
+                    "DELETE FROM location_history WHERE user_id = ? AND is_pinned = 0",
+                    (user_id,),
+                )
+            return cur.rowcount
 
     def _log_audit(
         self,

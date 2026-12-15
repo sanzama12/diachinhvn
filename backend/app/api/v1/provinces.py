@@ -11,6 +11,7 @@ from ...core.security import require_approved_user
 from ...db.repository import repo
 from ...services.admin_divisions_service import (
     fetch_district_wards,
+    fetch_province_boundary,
     fetch_province_divisions,
     locate_locality_in_province,
     suggest_locations,
@@ -88,6 +89,19 @@ async def get_province_divisions(
 ) -> dict[str, Any]:
     try:
         data = await fetch_province_divisions(province_code, query=q)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "PROVINCE_NOT_FOUND", "message": str(exc)})
+    return {"success": True, "data": data}
+
+
+@router.get("/{province_code}/boundary")
+async def get_province_boundary(
+    province_code: str,
+    _user: dict[str, Any] = Depends(require_approved_user),
+) -> dict[str, Any]:
+    """Return the official 2025/2026 administrative GeoJSON boundary polygon for one of the 34 provinces."""
+    try:
+        data = await fetch_province_boundary(province_code)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail={"code": "PROVINCE_NOT_FOUND", "message": str(exc)})
     return {"success": True, "data": data}

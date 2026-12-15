@@ -1,16 +1,20 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowRight,
+  Bookmark,
+  BookmarkCheck,
   Building2,
   Check,
   CheckCircle2,
+  Clock,
   Compass,
   Copy,
   ExternalLink,
+  History,
   Loader2,
   MapPin,
   Radar,
@@ -20,6 +24,8 @@ import {
   ShieldAlert,
   ShieldCheck,
   Siren,
+  Star,
+  Trash2,
   Zap,
 } from "lucide-react";
 
@@ -35,7 +41,14 @@ import { formatMeridianDMS } from "@/lib/provinces-34";
 import { formatVnd } from "@/lib/vn2000-client";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useMapStore } from "@/store/useMapStore";
-import type { DecodedLandUseDetail, ZoningPolygonRecord } from "@/types/domain";
+import type {
+  DecodedLandUseDetail,
+  HistoryPlaceType,
+  LocationHistoryRecord,
+  MicroFootprintItem,
+  MicroStreetItem,
+  ZoningPolygonRecord,
+} from "@/types/domain";
 
 function foldVi(s: string): string {
   return s
@@ -46,13 +59,41 @@ function foldVi(s: string): string {
     .toLowerCase();
 }
 
+function formatHistoryTime(iso: string): string {
+  try {
+    const dt = new Date(iso);
+    return dt.toLocaleString("vi-VN", {
+      hour: "2-digit",
+      minute: "2-digit",
+      day: "2-digit",
+      month: "2-digit",
+    });
+  } catch {
+    return iso.slice(0, 16);
+  }
+}
+
+const PLACE_TYPE_LABELS: Record<string, string> = {
+  PROVINCE: "Tỉnh/TP 2025",
+  WARD_2025: "Phường/Xã 2025",
+  DISTRICT: "Quận/Huyện",
+  STREET: "Tuyến đường",
+  FOOTPRINT: "Lô / Công trình",
+  POINT: "Điểm bản đồ",
+  PARCEL: "Thửa VN-2000",
+  LOCATION: "Địa điểm",
+};
+
 export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPolygonRecord[] }) {
+  const qc = useQueryClient();
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const {
     inspectorTab,
     setInspectorTab,
     selectedProvince,
     mapCenter,
+    locatedLocality,
+    jumpToHistoryItem,
     microExplore,
     setMicroExplore,
     isScanningMicro,
@@ -77,9 +118,148 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
   const [exploreListMode, setExploreListMode] = useState<"streets" | "footprints">("streets");
   const [filterText, setFilterText] = useState("");
   const [symbolQuery, setSymbolQuery] = useState("");
+  const [historyFilter, setHistoryFilter] = useState("");
+  const [historyPinnedOnly, setHistoryPinnedOnly] = useState(false);
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [savedFeedback, setSavedFeedback] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const canPlanning = hasPermission("perm_planning_map");
+
+  const { data: historyItems = [], isLoading: loadingHistory } = useQuery({
+    queryKey: ["location-history"],
+    queryFn: () => diachinhApi.listLocationHistory({ limit: 80 }),
+    staleTime: 1000 * 30,
+  });
+
+  const pinMut = useMutation({
+    mutationFn: ({ id, isPinned }: { id: string; isPinned: boolean }) =>
+      diachinhApi.updateLocationHistory(id, { is_pinned: isPinned }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["location-history"] }),
+  });
+
+  const noteMut = useMutation({
+    mutationFn: ({ id, note }: { id: string; note: string }) =>
+      diachinhApi.updateLocationHistory(id, { note }),
+    onSuccess: () => {
+      setEditingNoteId(null);
+      qc.invalidateQueries({ queryKey: ["location-history"] });
+    },
+  });
+
+  const deleteHistoryMut = useMutation({
+    mutationFn: (id: string) => diachinhApi.deleteLocationHistory(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["location-history"] }),
+  });
+
+  const clearHistoryMut = useMutation({
+    mutationFn: () => diachinhApi.clearLocationHistory(false),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["location-history"] }),
+  });
+
+  const filteredHistory = useMemo(() => {
+    const q = foldVi(historyFilter.trim());
+    return historyItems.filter((it) => {
+      if (historyPinnedOnly && !it.is_pinned) return false;
+      if (!q) return true;
+      return foldVi(
+        `${it.place_title} ${it.place_subtitle || ""} ${it.province_name} ${it.note || ""} ${it.planning_land_code || ""}`
+      ).includes(q);
+    });
+  }, [historyItems, historyFilter, historyPinnedOnly]);
+
+  function firePlanningCheck(lat: number, lng: number, provinceCode?: string) {
+    if (!canPlanning) return;
+    setIsCheckingPlanning(true);
+    diachinhApi
+      .fastPlanningLookup(lat, lng, provinceCode || selectedProvince.province_code)
+      .then((res) => setFastPlanningResult(res))
+      .catch(() => {})
+      .finally(() => setIsCheckingPlanning(false));
+  }
+
+  async function saveSpotToHistory(params: {
+    key: string;
+    provinceCode?: string;
+    provinceName?: string;
+    title: string;
+    subtitle?: string | null;
+    placeType: HistoryPlaceType;
+    lat: number;
+    lng: number;
+    zoom: number;
+    bbox?: [number, number, number, number] | null;
+    boundaryGeoJson?: GeoJSON.Polygon | GeoJSON.MultiPolygon | null;
+    vnX?: number | null;
+    vnY?: number | null;
+    meridian?: number | null;
+    isPinned?: boolean;
+  }) {
+    await diachinhApi.saveLocationHistory({
+      province_code: params.provinceCode || selectedProvince.province_code,
+      province_name: params.provinceName || selectedProvince.name_vi,
+      place_title: params.title,
+      place_subtitle: params.subtitle ?? null,
+      place_type: params.placeType,
+      lat: params.lat,
+      lng: params.lng,
+      zoom: params.zoom,
+      bbox: params.bbox ?? null,
+      boundary_geojson: params.boundaryGeoJson ?? null,
+      vn2000_x: params.vnX ?? null,
+      vn2000_y: params.vnY ?? null,
+      central_meridian_deg: params.meridian ?? selectedProvince.central_meridian_deg,
+      planning_alert_level: fastPlanningResult?.alert_level ?? null,
+      planning_land_code: fastPlanningResult?.primary_zone?.land_use.land_code ?? null,
+      is_pinned: Boolean(params.isPinned),
+    });
+    qc.invalidateQueries({ queryKey: ["location-history"] });
+    if (params.isPinned) {
+      setSavedFeedback(params.key);
+      setTimeout(() => setSavedFeedback(null), 1800);
+    }
+  }
+
+  function handlePickStreet(st: MicroStreetItem) {
+    setSelectedStreet(st);
+    firePlanningCheck(st.center_lat, st.center_lng, selectedProvince.province_code);
+    void saveSpotToHistory({
+      key: st.street_id,
+      title: st.name,
+      subtitle: `${st.road_class_vi} · Rộng ~${st.estimated_width_m}m · ${selectedProvince.short_name}`,
+      placeType: "STREET",
+      lat: st.center_lat,
+      lng: st.center_lng,
+      zoom: 17,
+      bbox: st.bbox ?? null,
+      vnX: st.vn2000_center.x_northing,
+      vnY: st.vn2000_center.y_easting,
+      meridian: st.vn2000_center.central_meridian_deg,
+    });
+  }
+
+  function handlePickFootprint(fp: MicroFootprintItem) {
+    setSelectedFootprint(fp);
+    firePlanningCheck(fp.polylabel_wgs84[1], fp.polylabel_wgs84[0], selectedProvince.province_code);
+    void saveSpotToHistory({
+      key: fp.footprint_id,
+      title: fp.label,
+      subtitle: `${fp.area_sqm} m² · ${fp.auto_vt_position.tier}${fp.nearest_street_name ? ` · ${fp.nearest_street_name}` : ""}`,
+      placeType: "FOOTPRINT",
+      lat: fp.polylabel_wgs84[1],
+      lng: fp.polylabel_wgs84[0],
+      zoom: 19,
+      vnX: fp.vn2000_center.x_northing,
+      vnY: fp.vn2000_center.y_easting,
+      meridian: fp.vn2000_center.central_meridian_deg,
+    });
+  }
+
+  function handleRevisitHistory(item: LocationHistoryRecord) {
+    jumpToHistoryItem(item);
+    firePlanningCheck(item.lat, item.lng, item.province_code);
+  }
 
   const { data: decodedLegend } = useQuery({
     queryKey: ["planning-decoded-legend"],
@@ -172,14 +352,14 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
   }
 
   return (
-    <div className="flex flex-col h-full bg-[#F7FBFF]">
-      {/* Soft Light Cabin 3-Tab Switcher with Signature Cream Header Bar */}
-      <div className="shrink-0 px-3 py-2.5 bg-[#E7F5FE] border-b-[1.5px] border-[#0D2542]">
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-white border-[1.5px] border-[#0D2542]">
+    <div className="flex flex-col h-full min-h-0 bg-[#F7FBFF]">
+      {/* Soft Light Cabin 4-Tab Switcher (Đường & Lô | Chi tiết | Quy hoạch | Lịch sử) */}
+      <div className="shrink-0 px-2.5 py-2.5 bg-[#E7F5FE] border-b-[1.5px] border-[#0D2542]">
+        <div className="grid grid-cols-4 gap-0.5 p-1 rounded-full bg-white border-[1.5px] border-[#0D2542]">
           <button
             type="button"
             onClick={() => setInspectorTab("explore")}
-            className={`h-[32px] rounded-full text-xs font-bold transition-colors cursor-pointer ${
+            className={`h-[32px] rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
               inspectorTab === "explore"
                 ? "bg-[#0D2542] text-[#FFF6BC]"
                 : "text-[#0D2542] hover:bg-[#EFF8FF]"
@@ -190,7 +370,7 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
           <button
             type="button"
             onClick={() => setInspectorTab("detail")}
-            className={`h-[32px] rounded-full text-xs font-bold transition-colors cursor-pointer ${
+            className={`h-[32px] rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
               inspectorTab === "detail"
                 ? "bg-[#0D2542] text-[#FFF6BC]"
                 : "text-[#0D2542] hover:bg-[#EFF8FF]"
@@ -201,7 +381,7 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
           <button
             type="button"
             onClick={() => setInspectorTab("planning")}
-            className={`relative h-[32px] rounded-full text-xs font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1 ${
+            className={`relative h-[32px] rounded-full text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1 ${
               inspectorTab === "planning"
                 ? "bg-[#0D2542] text-[#FFF6BC]"
                 : "text-[#0D2542] hover:bg-[#EFF8FF]"
@@ -210,7 +390,7 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
             <span>Quy hoạch</span>
             {fastPlanningResult && (
               <span
-                className={`w-2 h-2 rounded-full ${
+                className={`w-1.5 h-1.5 rounded-full ${
                   fastPlanningResult.alert_level === "ACQUISITION_RISK_ALERT"
                     ? "bg-red-500 animate-pulse"
                     : fastPlanningResult.alert_level === "UNPUBLISHED_ALERT"
@@ -220,11 +400,31 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
               />
             )}
           </button>
+          <button
+            type="button"
+            onClick={() => setInspectorTab("history")}
+            className={`h-[32px] rounded-full text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1 ${
+              inspectorTab === "history"
+                ? "bg-[#0D2542] text-[#FFF6BC]"
+                : "text-[#0D2542] hover:bg-[#EFF8FF]"
+            }`}
+          >
+            <span>Lịch sử</span>
+            {historyItems.length > 0 && (
+              <span
+                className={`px-1 rounded-full text-[9.5px] font-mono tabular-data ${
+                  inspectorTab === "history" ? "bg-[#FFF6BC] text-[#0D2542]" : "bg-[#E7F5FE] text-[#0D2542]"
+                }`}
+              >
+                {historyItems.length}
+              </span>
+            )}
+          </button>
         </div>
       </div>
 
       {/* Single Clean Scrollable Body */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto px-3.5 pt-3.5 pb-6 space-y-3.5">
         {/* ============================================================
             TAB 1: ENTERPRISE MICRO-AREA STREET & FOOTPRINT EXPLORER
            ============================================================ */}
@@ -322,7 +522,7 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                           <button
                             key={st.street_id}
                             type="button"
-                            onClick={() => setSelectedStreet(st)}
+                            onClick={() => handlePickStreet(st)}
                             className={`w-full text-left rounded-xl border p-3 transition-all cursor-pointer ${
                               isSelected
                                 ? "border-[#0EA5E9] bg-[#F0F9FF] ring-1 ring-[#0EA5E9]"
@@ -369,7 +569,7 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                           <button
                             key={fp.footprint_id}
                             type="button"
-                            onClick={() => setSelectedFootprint(fp)}
+                            onClick={() => handlePickFootprint(fp)}
                             className={`w-full text-left rounded-xl border p-3 transition-all cursor-pointer ${
                               isSelected
                                 ? "border-[#0EA5E9] bg-[#F0F9FF] ring-1 ring-[#0EA5E9]"
@@ -533,11 +733,43 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
             {/* B. Selected Street Card */}
             {selectedStreet && !selectedFootprint && (
               <div className="rounded-2xl border border-[#0EA5E9] bg-white p-4 space-y-3">
-                <div>
-                  <span className="inline-flex items-center px-2 py-0.5 rounded bg-[#E0F2FE] text-[#0369A1] text-[10px] font-bold">
-                    {selectedStreet.road_class_vi}
-                  </span>
-                  <h3 className="text-base font-bold text-[#0C4A6E] mt-1">{selectedStreet.name}</h3>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded bg-[#E0F2FE] text-[#0369A1] text-[10px] font-bold">
+                      {selectedStreet.road_class_vi}
+                    </span>
+                    <h3 className="text-base font-bold text-[#0C4A6E] mt-1">{selectedStreet.name}</h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      saveSpotToHistory({
+                        key: selectedStreet.street_id,
+                        title: selectedStreet.name,
+                        subtitle: `${selectedStreet.road_class_vi} · ${selectedProvince.name_vi}`,
+                        placeType: "STREET",
+                        lat: selectedStreet.center_lat,
+                        lng: selectedStreet.center_lng,
+                        zoom: 17,
+                        bbox: selectedStreet.bbox ?? null,
+                        vnX: selectedStreet.vn2000_center.x_northing,
+                        vnY: selectedStreet.vn2000_center.y_easting,
+                        meridian: selectedStreet.vn2000_center.central_meridian_deg,
+                        isPinned: true,
+                      })
+                    }
+                    className="shrink-0 h-[30px] px-2.5 rounded-full bg-[#FFF6BC] hover:bg-[#FCEB8A] border border-[#0D2542] text-[10.5px] font-extrabold text-[#0D2542] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    {savedFeedback === selectedStreet.street_id ? (
+                      <>
+                        <BookmarkCheck className="w-3.5 h-3.5 text-[#059669]" /> Đã ghim
+                      </>
+                    ) : (
+                      <>
+                        <Bookmark className="w-3.5 h-3.5" /> Ghim lưu
+                      </>
+                    )}
+                  </button>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 tabular-data text-xs">
@@ -600,6 +832,40 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                       {inspectedPoint.address.display_name}
                     </p>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      saveSpotToHistory({
+                        key: `pt-${inspectedPoint.wgs84.lat}`,
+                        provinceCode: inspectedPoint.province_code,
+                        provinceName: inspectedPoint.province_name,
+                        title:
+                          inspectedPoint.address.road ||
+                          inspectedPoint.address.ward_or_suburb ||
+                          `Điểm ${inspectedPoint.province_name}`,
+                        subtitle: inspectedPoint.address.display_name,
+                        placeType: "POINT",
+                        lat: inspectedPoint.wgs84.lat,
+                        lng: inspectedPoint.wgs84.lng,
+                        zoom: 17,
+                        vnX: inspectedPoint.vn2000.x_northing,
+                        vnY: inspectedPoint.vn2000.y_easting,
+                        meridian: inspectedPoint.vn2000.central_meridian_deg,
+                        isPinned: true,
+                      })
+                    }
+                    className="shrink-0 h-[30px] px-2.5 rounded-full bg-[#FFF6BC] hover:bg-[#FCEB8A] border border-[#0D2542] text-[10.5px] font-extrabold text-[#0D2542] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    {savedFeedback === `pt-${inspectedPoint.wgs84.lat}` ? (
+                      <>
+                        <BookmarkCheck className="w-3.5 h-3.5 text-[#059669]" /> Đã ghim
+                      </>
+                    ) : (
+                      <>
+                        <Bookmark className="w-3.5 h-3.5" /> Ghim lưu
+                      </>
+                    )}
+                  </button>
                 </div>
 
                 <div className="rounded-xl bg-[#F0F9FF] border border-[#BAE6FD] p-3 text-xs space-y-1.5 font-mono tabular-data">
@@ -659,6 +925,74 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
               </div>
             )}
 
+            {/* C2. Located 2025 Ward / Landmark Card */}
+            {locatedLocality && !selectedFootprint && !selectedStreet && !inspectedPoint && (
+              <div className="rounded-2xl border-[1.5px] border-[#0D2542] bg-white p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#FFF6BC] border border-[#0D2542]/40 text-[#0D2542] text-[10px] font-extrabold">
+                      {locatedLocality.boundary_geojson ? "Ranh giới 2025 đã vẽ lên bản đồ" : "Đã định vị tọa độ"}
+                    </span>
+                    <h3 className="text-sm font-extrabold text-[#0D2542] mt-1">{locatedLocality.queryLabel}</h3>
+                    <p className="text-[11px] text-[#475569] leading-snug mt-0.5">{locatedLocality.display_name}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      saveSpotToHistory({
+                        key: `loc-${locatedLocality.lat}`,
+                        provinceCode: locatedLocality.resolved_province_code || selectedProvince.province_code,
+                        provinceName: locatedLocality.resolved_province_name || selectedProvince.name_vi,
+                        title: locatedLocality.queryLabel,
+                        subtitle: locatedLocality.display_name,
+                        placeType: "WARD_2025",
+                        lat: locatedLocality.lat,
+                        lng: locatedLocality.lng,
+                        zoom: locatedLocality.recommended_zoom,
+                        bbox: locatedLocality.bbox,
+                        boundaryGeoJson: locatedLocality.boundary_geojson ?? null,
+                        vnX: locatedLocality.vn2000.x_northing,
+                        vnY: locatedLocality.vn2000.y_easting,
+                        meridian: locatedLocality.vn2000.central_meridian_deg,
+                        isPinned: true,
+                      })
+                    }
+                    className="shrink-0 h-[30px] px-2.5 rounded-full bg-[#FFF6BC] hover:bg-[#FCEB8A] border border-[#0D2542] text-[10.5px] font-extrabold text-[#0D2542] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    {savedFeedback === `loc-${locatedLocality.lat}` ? (
+                      <>
+                        <BookmarkCheck className="w-3.5 h-3.5 text-[#059669]" /> Đã ghim
+                      </>
+                    ) : (
+                      <>
+                        <Bookmark className="w-3.5 h-3.5" /> Ghim lưu
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="rounded-xl bg-[#F0F9FF] border border-[#BAE6FD] p-3 text-xs font-mono tabular-data space-y-1">
+                  <div className="text-[#0D2542] font-bold">
+                    VN-2000 ({locatedLocality.vn2000.central_meridian_deg}°): X {locatedLocality.vn2000.x_northing.toFixed(2)} · Y{" "}
+                    {locatedLocality.vn2000.y_easting.toFixed(2)}
+                  </div>
+                  <div className="text-[11px] text-[#475569]">
+                    WGS-84: {locatedLocality.lat}, {locatedLocality.lng}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => scanAt(locatedLocality.lat, locatedLocality.lng)}
+                  disabled={isScanningMicro}
+                  className="cabin-btn-sky w-full h-[38px] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Radar className="w-4 h-4" />
+                  Quét Đường &amp; Lô quanh vị trí này
+                </button>
+              </div>
+            )}
+
             {/* D. Active Digitized VN-2000 Parcel */}
             {activeParcel && (
               <div className="rounded-2xl border border-[#0284C7] bg-[#F8FCFF] p-4 space-y-3">
@@ -695,7 +1029,7 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
               </div>
             )}
 
-            {!selectedFootprint && !selectedStreet && !inspectedPoint && !activeParcel && (
+            {!selectedFootprint && !selectedStreet && !inspectedPoint && !locatedLocality && !activeParcel && (
               <div className="rounded-2xl border border-dashed border-[#7DD3FC] bg-white p-6 text-center space-y-2">
                 <Compass className="w-8 h-8 text-[#0EA5E9] mx-auto" />
                 <div className="text-xs font-bold text-[#0C4A6E]">Nhấp vào bất kỳ điểm, đường hoặc lô đất nào</div>
@@ -1016,6 +1350,215 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
             )}
 
             <DisclaimerBanner compact />
+          </div>
+        )}
+
+        {/* ============================================================
+            TAB 4: PERSISTENT LOCATION & INSPECTION HISTORY
+           ============================================================ */}
+        {inspectorTab === "history" && (
+          <div className="space-y-3.5">
+            <div className="rounded-2xl border-[1.5px] border-[#0D2542] shadow-[0_3px_0_rgba(13,37,66,0.12)] overflow-hidden bg-white">
+              <div className="px-3.5 py-2 bg-[#FFFBE0] border-b border-[#0D2542]/20 flex items-center justify-between gap-2">
+                <span className="text-[10.5px] font-extrabold tracking-wide text-[#0D2542] uppercase inline-flex items-center gap-1.5">
+                  <History className="w-3.5 h-3.5 text-[#0D2542]" />
+                  LỊCH SỬ TRA CỨU &amp; VỊ TRÍ ĐÃ GHIM
+                </span>
+                {historyItems.some((i) => !i.is_pinned) && (
+                  <button
+                    type="button"
+                    onClick={() => clearHistoryMut.mutate()}
+                    disabled={clearHistoryMut.isPending}
+                    className="text-[10px] font-bold text-[#DC2626] hover:underline cursor-pointer"
+                  >
+                    Xóa chưa ghim
+                  </button>
+                )}
+              </div>
+
+              <div className="p-3 space-y-2.5">
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setHistoryPinnedOnly(false)}
+                    className={`h-[32px] rounded-full text-xs font-bold border transition-colors cursor-pointer ${
+                      !historyPinnedOnly
+                        ? "bg-[#0D2542] text-[#FFF6BC] border-[#0D2542]"
+                        : "bg-[#EFF8FF] text-[#0D2542] border-[#B8DCF4]"
+                    }`}
+                  >
+                    Tất cả ({historyItems.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHistoryPinnedOnly(true)}
+                    className={`h-[32px] rounded-full text-xs font-bold border inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                      historyPinnedOnly
+                        ? "bg-[#0D2542] text-[#FFF6BC] border-[#0D2542]"
+                        : "bg-[#EFF8FF] text-[#0D2542] border-[#B8DCF4]"
+                    }`}
+                  >
+                    <Star className="w-3 h-3 fill-current" />
+                    Đã ghim ({historyItems.filter((i) => i.is_pinned).length})
+                  </button>
+                </div>
+
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#52A4E0] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={historyFilter}
+                    onChange={(e) => setHistoryFilter(e.target.value)}
+                    placeholder="Tìm trong lịch sử (tên xã, đường, ghi chú)..."
+                    className="w-full h-[34px] pl-8 pr-3 rounded-full border border-[#B8DCF4] bg-[#F8FCFF] text-xs outline-none focus:bg-white focus:border-[#0D2542]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {loadingHistory ? (
+              <div className="py-8 flex items-center justify-center gap-2 text-xs text-[#415D78]">
+                <Loader2 className="w-4 h-4 animate-spin text-[#52A4E0]" />
+                Đang tải lịch sử tra cứu...
+              </div>
+            ) : filteredHistory.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#6CB7EC] bg-white p-6 text-center space-y-2">
+                <History className="w-7 h-7 text-[#52A4E0] mx-auto" />
+                <div className="text-xs font-bold text-[#0D2542]">Chưa có lịch sử vị trí nào</div>
+                <p className="text-[11px] text-[#415D78] leading-relaxed">
+                  Mọi Tỉnh, Phường/Xã 2025, tuyến đường hay điểm bạn nhấp trên bản đồ sẽ tự động lưu tại đây để nhảy lại
+                  ngay bằng 1 cú click!
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {filteredHistory.map((item) => {
+                  const isEditing = editingNoteId === item.history_id;
+                  return (
+                    <div
+                      key={item.history_id}
+                      className={`rounded-2xl border p-3 transition-all space-y-2 ${
+                        item.is_pinned
+                          ? "border-[#0D2542] bg-[#FFFBE0]/45 shadow-[0_2px_0_rgba(13,37,66,0.1)]"
+                          : "border-[#B8DCF4] bg-white hover:border-[#52A4E0]"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleRevisitHistory(item)}
+                          className="min-w-0 flex-1 text-left cursor-pointer group"
+                        >
+                          <div className="flex flex-wrap items-center gap-1 mb-0.5">
+                            <span className="px-1.5 py-0.5 rounded-md bg-[#E7F5FE] text-[#0D2542] text-[9.5px] font-extrabold">
+                              {PLACE_TYPE_LABELS[item.place_type] || item.place_type}
+                            </span>
+                            <span className="text-[10px] font-semibold text-[#415D78] truncate">
+                              {item.province_name}
+                            </span>
+                            {item.planning_land_code ? (
+                              <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-[#047857] font-mono text-[9.5px] font-bold">
+                                {item.planning_land_code}
+                              </span>
+                            ) : item.planning_alert_level === "UNPUBLISHED_ALERT" ? (
+                              <span className="px-1.5 py-0.5 rounded-md bg-amber-100 text-[#B45309] text-[9.5px] font-bold">
+                                Chưa công khai QH
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="text-xs font-extrabold text-[#0D2542] group-hover:text-[#0284C7] leading-snug">
+                            {item.place_title}
+                          </div>
+                          {item.place_subtitle && (
+                            <div className="text-[10.5px] text-[#475569] truncate mt-0.5">{item.place_subtitle}</div>
+                          )}
+                        </button>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => pinMut.mutate({ id: item.history_id, isPinned: !item.is_pinned })}
+                            title={item.is_pinned ? "Bỏ ghim" : "Ghim yêu thích"}
+                            className={`w-7 h-7 rounded-lg border flex items-center justify-center cursor-pointer ${
+                              item.is_pinned
+                                ? "bg-[#FFF6BC] border-[#0D2542] text-[#B45309]"
+                                : "bg-white border-[#D4E6F1] text-[#64748B] hover:text-[#0D2542]"
+                            }`}
+                          >
+                            <Star className={`w-3.5 h-3.5 ${item.is_pinned ? "fill-current" : ""}`} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteHistoryMut.mutate(item.history_id)}
+                            title="Xóa khỏi lịch sử"
+                            className="w-7 h-7 rounded-lg border border-[#D4E6F1] bg-white hover:bg-red-50 hover:border-red-200 text-[#64748B] hover:text-[#DC2626] flex items-center justify-center cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono tabular-data text-[#475569]">
+                        <span>
+                          {item.vn2000_x && item.vn2000_y
+                            ? `VN-2000: X ${item.vn2000_x.toFixed(0)} · Y ${item.vn2000_y.toFixed(0)}`
+                            : `${item.lat.toFixed(5)}, ${item.lng.toFixed(5)}`}
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-sans text-[10px] text-[#64748B]">
+                          <Clock className="w-3 h-3" />
+                          {formatHistoryTime(item.updated_at)}
+                        </span>
+                      </div>
+
+                      {/* Note Display / Quick Editor */}
+                      {isEditing ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            noteMut.mutate({ id: item.history_id, note: noteDraft });
+                          }}
+                          className="flex gap-1.5 pt-1"
+                        >
+                          <input
+                            type="text"
+                            value={noteDraft}
+                            onChange={(e) => setNoteDraft(e.target.value)}
+                            placeholder="Nhập ghi chú (VD: Lô góc 2 mặt tiền)..."
+                            className="flex-1 h-[30px] px-2.5 rounded-lg border border-[#0D2542] bg-white text-[11px] outline-none"
+                          />
+                          <button
+                            type="submit"
+                            className="px-2.5 h-[30px] rounded-lg bg-[#0D2542] text-[#FFF6BC] text-[10.5px] font-bold cursor-pointer"
+                          >
+                            Lưu
+                          </button>
+                        </form>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#EBF5FB]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingNoteId(item.history_id);
+                              setNoteDraft(item.note || "");
+                            }}
+                            className="text-[10.5px] text-[#415D78] hover:text-[#0D2542] truncate cursor-pointer"
+                          >
+                            {item.note ? `📝 ${item.note}` : "+ Thêm ghi chú..."}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRevisitHistory(item)}
+                            className="shrink-0 px-2.5 py-1 rounded-full bg-[#6CB7EC] hover:bg-[#52A4E0] border border-[#0D2542] text-white text-[10px] font-extrabold cursor-pointer"
+                          >
+                            Nhảy tới vị trí
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>

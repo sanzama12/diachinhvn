@@ -16,6 +16,7 @@ import type {
   InspectedPointResult,
   LandUseCodeSpec,
   LocatedLocalityResult,
+  LocationHistoryRecord,
   LocationSuggestionItem,
   MicroExploreResponse,
   MicroFootprintItem,
@@ -36,7 +37,8 @@ export interface CursorTelemetry {
 }
 
 export type MeasureMode = "none" | "distance" | "area";
-export type InspectorTab = "explore" | "detail" | "planning";
+export type InspectorTab = "explore" | "detail" | "planning" | "history";
+export type AdminEraMode = "2025" | "legacy";
 
 interface MapWorkspaceState {
   activeTab: WorkspaceTab;
@@ -49,6 +51,12 @@ interface MapWorkspaceState {
   selectedProvince: ProvinceRecord;
   selectProvince: (code: string) => void;
 
+  adminEraMode: AdminEraMode;
+  setAdminEraMode: (mode: AdminEraMode) => void;
+
+  activeBoundaryGeoJson: GeoJSON.Polygon | GeoJSON.MultiPolygon | null;
+  setActiveBoundaryGeoJson: (geom: GeoJSON.Polygon | GeoJSON.MultiPolygon | null) => void;
+
   selectedDistrict: { code: number; name: string; legacyProvinceName: string } | null;
   setSelectedDistrict: (d: { code: number; name: string; legacyProvinceName: string } | null) => void;
 
@@ -58,6 +66,7 @@ interface MapWorkspaceState {
   locatedLocality: (LocatedLocalityResult & { queryLabel: string }) | null;
   setLocatedLocality: (loc: (LocatedLocalityResult & { queryLabel: string }) | null) => void;
   jumpToSuggestion: (item: LocationSuggestionItem) => void;
+  jumpToHistoryItem: (item: LocationHistoryRecord) => void;
 
   locatingLabel: string | null;
   setLocatingLabel: (label: string | null) => void;
@@ -171,6 +180,7 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
       selectedDistrict: null,
       selectedWardName: null,
       locatedLocality: null,
+      activeBoundaryGeoJson: null,
       microExplore: null,
       selectedStreet: null,
       selectedFootprint: null,
@@ -187,6 +197,17 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
       },
     });
   },
+
+  adminEraMode: "2025",
+  setAdminEraMode: (adminEraMode) =>
+    set({
+      adminEraMode,
+      selectedDistrict: null,
+      selectedWardName: null,
+    }),
+
+  activeBoundaryGeoJson: null,
+  setActiveBoundaryGeoJson: (activeBoundaryGeoJson) => set({ activeBoundaryGeoJson }),
 
   selectedDistrict: null,
   setSelectedDistrict: (selectedDistrict) => set({ selectedDistrict, selectedWardName: null }),
@@ -206,6 +227,7 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
         selectedProvinceCode: nextProv.province_code,
         selectedProvince: nextProv,
         locatedLocality,
+        activeBoundaryGeoJson: locatedLocality?.boundary_geojson ?? state.activeBoundaryGeoJson,
         // Clear stale clicked pins so the Cabin focus pin ALWAYS moves to the newly chosen location!
         inspectedPoint: locatedLocality ? null : state.inspectedPoint,
         selectedStreet: locatedLocality ? null : state.selectedStreet,
@@ -237,6 +259,7 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
         selectedProvince: prov,
         selectedDistrict: changedProv ? null : state.selectedDistrict,
         selectedWardName: changedProv ? null : state.selectedWardName,
+        activeBoundaryGeoJson: null,
         inspectedPoint: null,
         selectedStreet: null,
         selectedFootprint: null,
@@ -248,6 +271,7 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
           lat: item.lat,
           lng: item.lng,
           bbox: item.bbox,
+          boundary_geojson: null,
           recommended_zoom: item.recommended_zoom,
           resolved_province_code: prov.province_code,
           resolved_province_name: prov.name_vi,
@@ -268,6 +292,55 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
           lng: item.lng,
           lat: item.lat,
           zoom: item.recommended_zoom,
+          bbox: item.bbox,
+          nonce: Date.now(),
+        },
+      };
+    }),
+
+  jumpToHistoryItem: (item) =>
+    set((state) => {
+      const prov = getProvinceByCode(item.province_code);
+      const vn = wgs84ToVn2000Client(item.lat, item.lng, prov.central_meridian_deg, prov.zone_width_deg);
+      const changedProv = prov.province_code !== state.selectedProvinceCode;
+      return {
+        activeTab: "map",
+        selectedProvinceCode: prov.province_code,
+        selectedProvince: prov,
+        selectedDistrict: changedProv ? null : state.selectedDistrict,
+        selectedWardName: changedProv ? null : state.selectedWardName,
+        activeBoundaryGeoJson: item.boundary_geojson ?? null,
+        inspectedPoint: null,
+        selectedStreet: null,
+        selectedFootprint: null,
+        locatedLocality: {
+          found: true,
+          queryLabel: item.place_title,
+          display_name: item.place_subtitle || item.place_title,
+          place_type: item.place_type,
+          lat: item.lat,
+          lng: item.lng,
+          bbox: item.bbox,
+          boundary_geojson: item.boundary_geojson ?? null,
+          recommended_zoom: item.zoom,
+          resolved_province_code: prov.province_code,
+          resolved_province_name: prov.name_vi,
+          vn2000: {
+            x_northing: item.vn2000_x ?? Number(vn.x_northing.toFixed(3)),
+            y_easting: item.vn2000_y ?? Number(vn.y_easting.toFixed(3)),
+            central_meridian_deg: item.central_meridian_deg ?? prov.central_meridian_deg,
+          },
+          spatial_index: {
+            quadkey_l16: latLngToQuadkeyClient(item.lat, item.lng, 16),
+            h3_res8: latLngToH3Client(item.lat, item.lng, 8),
+          },
+          source: "Lịch sử đã lưu DiaChinhVN Pro",
+        },
+        mapCenter: { lat: item.lat, lng: item.lng, zoom: item.zoom },
+        flyToTarget: {
+          lng: item.lng,
+          lat: item.lat,
+          zoom: item.zoom,
           bbox: item.bbox,
           nonce: Date.now(),
         },
@@ -301,8 +374,8 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
         ? {
             lng: selectedStreet.center_lng,
             lat: selectedStreet.center_lat,
-            zoom: 17,
-            bbox: null,
+            zoom: 17.5,
+            bbox: selectedStreet.bbox ?? null,
             nonce: Date.now(),
           }
         : state.flyToTarget,

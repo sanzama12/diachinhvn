@@ -25,11 +25,14 @@ import type {
   InspectedPointResult,
   LegalPrescreenResult,
   LocatedLocalityResult,
+  LocationHistoryRecord,
   LocationSuggestionItem,
   MicroExploreResponse,
   ParcelVertexVN2000,
+  ProvinceBoundaryResult,
   ProvinceDivisionsResponse,
   ProvinceRecord,
+  SaveLocationHistoryInput,
   StateLandPriceRecord,
   UserProfile,
   ZoningPolygonRecord,
@@ -1082,6 +1085,106 @@ export const diachinhApi = {
     const qs = new URLSearchParams({ q: q.trim(), limit: String(limit) });
     if (provinceCode) qs.set("province_code", provinceCode);
     return apiFetch<LocationSuggestionItem[]>(`/provinces/suggest?${qs.toString()}`);
+  },
+
+  async getProvinceBoundary(provinceCode: string): Promise<ProvinceBoundaryResult> {
+    return apiFetch<ProvinceBoundaryResult>(`/provinces/${encodeURIComponent(provinceCode)}/boundary`);
+  },
+
+  async listLocationHistory(params?: {
+    pinned_only?: boolean;
+    q?: string;
+    limit?: number;
+  }): Promise<LocationHistoryRecord[]> {
+    const qs = new URLSearchParams();
+    if (params?.pinned_only) qs.set("pinned_only", "true");
+    if (params?.q) qs.set("q", params.q);
+    if (params?.limit) qs.set("limit", String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    try {
+      const items = await apiFetch<LocationHistoryRecord[]>(`/history${suffix}`);
+      if (typeof window !== "undefined" && !params?.q && !params?.pinned_only) {
+        window.localStorage.setItem("diachinhvn_location_history", JSON.stringify(items.slice(0, 60)));
+      }
+      return items;
+    } catch {
+      if (typeof window === "undefined") return [];
+      try {
+        const raw = window.localStorage.getItem("diachinhvn_location_history");
+        const parsed: LocationHistoryRecord[] = raw ? JSON.parse(raw) : [];
+        return params?.pinned_only ? parsed.filter((i) => i.is_pinned) : parsed;
+      } catch {
+        return [];
+      }
+    }
+  },
+
+  async saveLocationHistory(payload: SaveLocationHistoryInput): Promise<LocationHistoryRecord> {
+    try {
+      return await apiFetch<LocationHistoryRecord>("/history", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    } catch {
+      const prov = getProvinceByCode(payload.province_code);
+      const now = new Date().toISOString();
+      const rec: LocationHistoryRecord = {
+        history_id: crypto.randomUUID(),
+        user_id: "local",
+        province_code: prov.province_code,
+        province_name: payload.province_name || prov.name_vi,
+        place_title: payload.place_title,
+        place_subtitle: payload.place_subtitle ?? null,
+        place_type: payload.place_type || "LOCATION",
+        lat: payload.lat,
+        lng: payload.lng,
+        zoom: payload.zoom ?? 15,
+        bbox: payload.bbox ?? null,
+        boundary_geojson: payload.boundary_geojson ?? null,
+        vn2000_x: payload.vn2000_x ?? null,
+        vn2000_y: payload.vn2000_y ?? null,
+        central_meridian_deg: payload.central_meridian_deg ?? prov.central_meridian_deg,
+        planning_alert_level: payload.planning_alert_level ?? null,
+        planning_land_code: payload.planning_land_code ?? null,
+        is_pinned: Boolean(payload.is_pinned),
+        note: payload.note ?? null,
+        created_at: now,
+        updated_at: now,
+      };
+      if (typeof window !== "undefined") {
+        try {
+          const raw = window.localStorage.getItem("diachinhvn_location_history");
+          const list: LocationHistoryRecord[] = raw ? JSON.parse(raw) : [];
+          const next = [rec, ...list.filter((i) => i.place_title !== rec.place_title)].slice(0, 60);
+          window.localStorage.setItem("diachinhvn_location_history", JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+      }
+      return rec;
+    }
+  },
+
+  async updateLocationHistory(
+    historyId: string,
+    updates: { is_pinned?: boolean; note?: string }
+  ): Promise<LocationHistoryRecord> {
+    return apiFetch<LocationHistoryRecord>(`/history/${encodeURIComponent(historyId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(updates),
+    });
+  },
+
+  async deleteLocationHistory(historyId: string): Promise<{ deleted: boolean }> {
+    return apiFetch<{ deleted: boolean }>(`/history/${encodeURIComponent(historyId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  async clearLocationHistory(includePinned = false): Promise<{ deleted_count: number }> {
+    return apiFetch<{ deleted_count: number }>(`/history?include_pinned=${String(includePinned)}`, {
+      method: "DELETE",
+    });
   },
 
   async microExploreArea(params: {

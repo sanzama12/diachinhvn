@@ -286,9 +286,72 @@ def test_fast_planning_ram_lookup_3_tier_alerts_and_tt08_decoder() -> None:
     assert len(legend.json()["data"]) == 21
 
 
+def test_location_history_save_pin_dedup_and_delete() -> None:
+    admin_headers = {"Authorization": f"Bearer {_login('admin@diachinhvn.vn', 'Admin@2026')['access_token']}"}
+
+    # 1. Save a 2025 ward visit to persistent history (auto-computes VN-2000!)
+    s1 = client.post(
+        "/api/v1/history",
+        headers=admin_headers,
+        json={
+            "province_code": "VN-LD",
+            "place_title": "Phường Xuân Hương - Đà Lạt",
+            "place_subtitle": "Phường Xuân Hương - Đà Lạt, Tỉnh Lâm Đồng, Việt Nam",
+            "place_type": "WARD_2025",
+            "lat": 11.9524,
+            "lng": 108.4418,
+            "zoom": 15,
+            "planning_alert_level": "UNPUBLISHED_ALERT",
+            "is_pinned": False,
+        },
+    )
+    assert s1.status_code == 201, s1.text
+    h1 = s1.json()["data"]
+    assert h1["vn2000_x"] > 1_000_000
+    assert h1["is_pinned"] is False
+
+    # 2. Saving same spot again deduplicates & keeps 1 row while allowing pin
+    s2 = client.post(
+        "/api/v1/history",
+        headers=admin_headers,
+        json={
+            "province_code": "VN-LD",
+            "place_title": "Phường Xuân Hương - Đà Lạt",
+            "place_type": "WARD_2025",
+            "lat": 11.9524,
+            "lng": 108.4418,
+            "zoom": 15,
+            "is_pinned": True,
+            "note": "Khu vực khảo sát đất ở Đà Lạt",
+        },
+    )
+    assert s2.status_code == 201
+    assert s2.json()["data"]["history_id"] == h1["history_id"]
+    assert s2.json()["data"]["is_pinned"] is True
+    assert s2.json()["data"]["note"] == "Khu vực khảo sát đất ở Đà Lạt"
+
+    # 3. List pinned history & delete
+    listed = client.get("/api/v1/history?pinned_only=true", headers=admin_headers)
+    assert listed.status_code == 200
+    assert len(listed.json()["data"]) == 1
+
+    patched = client.patch(
+        f"/api/v1/history/{h1['history_id']}",
+        headers=admin_headers,
+        json={"is_pinned": False, "note": "Đã cập nhật ghi chú"},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["data"]["is_pinned"] is False
+
+    deleted = client.delete(f"/api/v1/history/{h1['history_id']}", headers=admin_headers)
+    assert deleted.status_code == 200
+    assert client.get("/api/v1/history", headers=admin_headers).json()["data"] == []
+
+
 if __name__ == "__main__":
     test_health_and_34_provinces()
     test_registration_pending_approval_and_rbac_feature_flags()
     test_zero_hallucination_unsynced_province_and_legal_prescreen()
     test_fast_planning_ram_lookup_3_tier_alerts_and_tt08_decoder()
-    print("\n=== ALL BACKEND RBAC, ZERO-HALLUCINATION & FAST PLANNING API TESTS PASSED ===")
+    test_location_history_save_pin_dedup_and_delete()
+    print("\n=== ALL BACKEND RBAC, ZERO-HALLUCINATION, FAST PLANNING & HISTORY TESTS PASSED ===")

@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BarChart3,
   ChevronRight,
   Compass,
+  History,
   Loader2,
   LogOut,
   Map as MapIcon,
@@ -22,7 +23,7 @@ import { diachinhApi } from "@/lib/api-client";
 import { PROVINCES_34, getProvinceByCode } from "@/lib/provinces-34";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useMapStore } from "@/store/useMapStore";
-import type { LocationSuggestionItem, WorkspaceTab } from "@/types/domain";
+import type { HistoryPlaceType, LocationSuggestionItem, WorkspaceTab } from "@/types/domain";
 
 const NAV_TABS: Array<{
   id: WorkspaceTab;
@@ -38,6 +39,7 @@ const NAV_TABS: Array<{
 ];
 
 export function TopCommandBar() {
+  const qc = useQueryClient();
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const hasPermission = useAuthStore((s) => s.hasPermission);
@@ -47,6 +49,9 @@ export function TopCommandBar() {
     setActiveTab,
     selectedProvince,
     selectProvince,
+    adminEraMode,
+    setAdminEraMode,
+    setActiveBoundaryGeoJson,
     selectedDistrict,
     setSelectedDistrict,
     selectedWardName,
@@ -149,12 +154,69 @@ export function TopCommandBar() {
       .finally(() => setIsCheckingPlanning(false));
   }
 
+  function recordHistory(payload: {
+    province_code: string;
+    province_name?: string;
+    place_title: string;
+    place_subtitle?: string | null;
+    place_type: HistoryPlaceType;
+    lat: number;
+    lng: number;
+    zoom: number;
+    bbox?: [number, number, number, number] | null;
+    boundary_geojson?: GeoJSON.Polygon | GeoJSON.MultiPolygon | null;
+    vn2000_x?: number | null;
+    vn2000_y?: number | null;
+    central_meridian_deg?: number | null;
+  }) {
+    diachinhApi
+      .saveLocationHistory(payload)
+      .then(() => qc.invalidateQueries({ queryKey: ["location-history"] }))
+      .catch(() => {});
+  }
+
   function handleSelectProvince(provinceCode: string) {
-    locateSeqRef.current += 1;
+    const seq = ++locateSeqRef.current;
     setShowSuggest(false);
     selectProvince(provinceCode);
     const prov = getProvinceByCode(provinceCode);
     fireFastPlanningCheck(prov.centroid_lat, prov.centroid_lng, prov.province_code);
+
+    // Fetch & render official 2025/2026 provincial boundary polygon
+    diachinhApi
+      .getProvinceBoundary(prov.province_code)
+      .then((b) => {
+        if (locateSeqRef.current !== seq) return;
+        if (b.boundary_geojson) {
+          setActiveBoundaryGeoJson(b.boundary_geojson);
+          triggerFlyTo(prov.centroid_lng, prov.centroid_lat, 11, b.bbox);
+        }
+        recordHistory({
+          province_code: prov.province_code,
+          province_name: prov.name_vi,
+          place_title: prov.name_vi,
+          place_subtitle: prov.is_merged ? `Hợp nhất từ: ${prov.merged_from.join(", ")}` : prov.region,
+          place_type: "PROVINCE",
+          lat: prov.centroid_lat,
+          lng: prov.centroid_lng,
+          zoom: 11,
+          bbox: b.bbox,
+          boundary_geojson: b.boundary_geojson,
+        });
+      })
+      .catch(() => {
+        recordHistory({
+          province_code: prov.province_code,
+          province_name: prov.name_vi,
+          place_title: prov.name_vi,
+          place_subtitle: prov.region,
+          place_type: "PROVINCE",
+          lat: prov.centroid_lat,
+          lng: prov.centroid_lng,
+          zoom: 11,
+          bbox: prov.bbox,
+        });
+      });
   }
 
   async function scanMicroAt(lat: number, lng: number, provinceCode: string, seq: number, zoom = 16) {
@@ -186,13 +248,30 @@ export function TopCommandBar() {
     jumpToSuggestion(item);
     // 2. Fire < 1ms RAM planning & alert lookup in parallel
     fireFastPlanningCheck(item.lat, item.lng, item.province_code);
-    // 3. Auto-scan streets & footprints if zoomed into ward/street/landmark level
+    // 3. Auto-save to persistent history
+    recordHistory({
+      province_code: item.province_code,
+      province_name: item.province_name,
+      place_title: item.title,
+      place_subtitle: item.subtitle,
+      place_type: item.category === "province" ? "PROVINCE" : "LOCATION",
+      lat: item.lat,
+      lng: item.lng,
+      zoom: item.recommended_zoom,
+      bbox: item.bbox,
+    });
+    // 4. Auto-scan streets & footprints if zoomed into ward/street/landmark level
     if (item.category !== "province") {
       await scanMicroAt(item.lat, item.lng, item.province_code, seq, Math.max(16, item.recommended_zoom));
     }
   }
 
-  async function locateAndScan(placeQuery: string, label: string, autoScan = true) {
+  async function locateAndScan(
+    placeQuery: string,
+    label: string,
+    autoScan = true,
+    placeType: HistoryPlaceType = "WARD_2025"
+  ) {
     const seq = ++locateSeqRef.current;
     setLocating(true);
     setLocatingLabel(label);
@@ -204,6 +283,22 @@ export function TopCommandBar() {
       if (loc.found) {
         // Fire ultra-fast RAM O(1) planning & unpublished-alert check immediately in parallel!
         fireFastPlanningCheck(loc.lat, loc.lng, targetProv);
+        // Save exact jumped location + 2025 GeoJSON boundary into persistent user history
+        recordHistory({
+          province_code: targetProv,
+          province_name: loc.resolved_province_name || selectedProvince.name_vi,
+          place_title: label,
+          place_subtitle: loc.display_name,
+          place_type: placeType,
+          lat: loc.lat,
+          lng: loc.lng,
+          zoom: loc.recommended_zoom,
+          bbox: loc.bbox,
+          boundary_geojson: loc.boundary_geojson ?? null,
+          vn2000_x: loc.vn2000.x_northing,
+          vn2000_y: loc.vn2000.y_easting,
+          central_meridian_deg: loc.vn2000.central_meridian_deg,
+        });
       }
       if (autoScan && loc.found) {
         await scanMicroAt(loc.lat, loc.lng, targetProv, seq, Math.max(16, loc.recommended_zoom));
@@ -241,6 +336,16 @@ export function TopCommandBar() {
         triggerFlyTo(b, a, 17, null);
         setActiveTab("map");
         fireFastPlanningCheck(a, b, selectedProvince.province_code);
+        recordHistory({
+          province_code: selectedProvince.province_code,
+          province_name: selectedProvince.name_vi,
+          place_title: `Tọa độ ${a.toFixed(5)}, ${b.toFixed(5)}`,
+          place_subtitle: `Tra cứu tọa độ WGS-84 tại ${selectedProvince.name_vi}`,
+          place_type: "POINT",
+          lat: a,
+          lng: b,
+          zoom: 17,
+        });
         await scanMicroAt(a, b, selectedProvince.province_code, seq, 17);
         return;
       }
@@ -259,7 +364,7 @@ export function TopCommandBar() {
         : raw;
 
     setActiveTab("map");
-    await locateAndScan(contextQuery, raw, true);
+    await locateAndScan(contextQuery, raw, true, "LOCATION");
   }
 
   function handleSearchKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -296,12 +401,28 @@ export function TopCommandBar() {
           </div>
         </button>
 
-        {/* Desktop Inline Cascading Cabin Search Bar: Tỉnh -> Huyện -> Xã -> Đường */}
+        {/* Desktop Inline 2025-First Cabin Search Bar: [2025/Cũ] -> 34 Tỉnh -> Phường/Xã 2025 -> Tìm địa điểm */}
         {activeTab === "map" && (
-          <div className="hidden xl:flex items-center gap-1.5 flex-1 max-w-[760px] bg-[#FFFBE0] border-[1.5px] border-[#0D2542] shadow-[0_2px_0_#0D2542] rounded-full px-2 py-1">
-            {/* 1. Province */}
+          <div className="hidden xl:flex items-center gap-1.5 flex-1 max-w-[820px] bg-[#FFFBE0] border-[1.5px] border-[#0D2542] shadow-[0_2px_0_#0D2542] rounded-full px-2 py-1">
+            {/* Compact 2025 (2-tier) vs Legacy (3-tier) Pill Toggle */}
+            <button
+              type="button"
+              onClick={() => setAdminEraMode(adminEraMode === "2025" ? "legacy" : "2025")}
+              title={
+                adminEraMode === "2025"
+                  ? "Đang dùng Bản đồ 2 cấp mới 01/07/2025 (34 Tỉnh → Phường/Xã mới). Nhấp để đổi sang tra cứu Huyện cũ."
+                  : "Đang hiện Quận/Huyện trước 2025. Nhấp để quay lại chuẩn 2 cấp mới 2025."
+              }
+              className={`h-[30px] px-2.5 rounded-full text-[10.5px] font-extrabold border border-[#0D2542] shrink-0 cursor-pointer transition-colors ${
+                adminEraMode === "2025" ? "bg-[#0D2542] text-[#FFF6BC]" : "bg-white text-[#0D2542]"
+              }`}
+            >
+              {adminEraMode === "2025" ? "Mới 2025" : "Huyện cũ"}
+            </button>
+
+            {/* 1. Province (34 Tỉnh/TP 2025) */}
             <select
-              aria-label="Chọn Tỉnh/Thành phố"
+              aria-label="Chọn 34 Tỉnh/Thành phố (2025)"
               value={selectedProvince.province_code}
               onChange={(e) => handleSelectProvince(e.target.value)}
               className="h-[34px] px-3 rounded-full bg-white text-[#0D2542] text-xs font-bold border border-[#B8DCF4] outline-none cursor-pointer max-w-[162px]"
@@ -315,40 +436,43 @@ export function TopCommandBar() {
 
             <ChevronRight className="w-3.5 h-3.5 text-[#0D2542]/60 shrink-0" />
 
-            {/* 2. District */}
-            <select
-              aria-label="Chọn Quận/Huyện"
-              value={selectedDistrict ? String(selectedDistrict.code) : ""}
-              onChange={(e) => {
-                const code = Number(e.target.value);
-                const found = divisions?.legacy_districts.find((d) => d.code === code);
-                if (!found) {
-                  setSelectedDistrict(null);
-                  return;
-                }
-                setSelectedDistrict({
-                  code: found.code,
-                  name: found.name,
-                  legacyProvinceName: found.legacy_province_name,
-                });
-                locateAndScan(`${found.name}, ${found.legacy_province_name}`, found.name, true);
-              }}
-              className="h-[34px] px-2.5 rounded-full bg-white text-[#0D2542] text-xs font-semibold border border-[#B8DCF4] outline-none cursor-pointer max-w-[160px]"
-            >
-              <option value="">Huyện ({divisions?.counts.legacy_districts_total ?? "..."})</option>
-              {(divisions?.legacy_districts || []).map((d) => (
-                <option key={d.code} value={d.code}>
-                  {d.name} {selectedProvince.is_merged ? `(${d.legacy_province_name})` : ""}
-                </option>
-              ))}
-            </select>
+            {/* Optional Legacy District (ONLY shown when user switches to 'Huyện cũ') */}
+            {adminEraMode === "legacy" && (
+              <>
+                <select
+                  aria-label="Chọn Quận/Huyện cũ"
+                  value={selectedDistrict ? String(selectedDistrict.code) : ""}
+                  onChange={(e) => {
+                    const code = Number(e.target.value);
+                    const found = divisions?.legacy_districts.find((d) => d.code === code);
+                    if (!found) {
+                      setSelectedDistrict(null);
+                      return;
+                    }
+                    setSelectedDistrict({
+                      code: found.code,
+                      name: found.name,
+                      legacyProvinceName: found.legacy_province_name,
+                    });
+                    locateAndScan(`${found.name}, ${found.legacy_province_name}`, found.name, true, "DISTRICT");
+                  }}
+                  className="h-[34px] px-2.5 rounded-full bg-white text-[#0D2542] text-xs font-semibold border border-[#B8DCF4] outline-none cursor-pointer max-w-[155px]"
+                >
+                  <option value="">Huyện cũ ({divisions?.counts.legacy_districts_total ?? "..."})</option>
+                  {(divisions?.legacy_districts || []).map((d) => (
+                    <option key={d.code} value={d.code}>
+                      {d.name} {selectedProvince.is_merged ? `(${d.legacy_province_name})` : ""}
+                    </option>
+                  ))}
+                </select>
+                <ChevronRight className="w-3.5 h-3.5 text-[#0D2542]/60 shrink-0" />
+              </>
+            )}
 
-            <ChevronRight className="w-3.5 h-3.5 text-[#0D2542]/60 shrink-0" />
-
-            {/* 3. Ward */}
+            {/* 2. Ward / Commune / Special Zone (New 2025 by default!) */}
             <select
-              aria-label="Chọn Xã/Phường"
-              disabled={Boolean(selectedDistrict) && loadingWards}
+              aria-label="Chọn Phường/Xã/Đặc khu mới 2025"
+              disabled={adminEraMode === "legacy" && Boolean(selectedDistrict) && loadingWards}
               value={selectedWardName || ""}
               onChange={(e) => {
                 const wName = e.target.value;
@@ -357,19 +481,28 @@ export function TopCommandBar() {
                   return;
                 }
                 setSelectedWardName(wName);
-                const q = selectedDistrict
-                  ? `${wName}, ${selectedDistrict.name}, ${selectedDistrict.legacyProvinceName}`
-                  : wName;
-                locateAndScan(q, `${wName}${selectedDistrict ? ` · ${selectedDistrict.name}` : ""}`, true);
+                const q =
+                  adminEraMode === "legacy" && selectedDistrict
+                    ? `${wName}, ${selectedDistrict.name}, ${selectedDistrict.legacyProvinceName}`
+                    : wName;
+                locateAndScan(
+                  q,
+                  `${wName}${adminEraMode === "legacy" && selectedDistrict ? ` · ${selectedDistrict.name}` : ` · ${selectedProvince.short_name}`}`,
+                  true,
+                  "WARD_2025"
+                );
               }}
-              className="h-[34px] px-2.5 rounded-full bg-white text-[#0D2542] text-xs font-semibold border border-[#B8DCF4] outline-none cursor-pointer max-w-[160px]"
+              className="h-[34px] px-2.5 rounded-full bg-white text-[#0D2542] text-xs font-semibold border border-[#B8DCF4] outline-none cursor-pointer max-w-[195px]"
             >
               <option value="">
-                {selectedDistrict
-                  ? `Xã (${districtWards?.total ?? "..."})`
-                  : `Xã 2025 (${divisions?.counts.new_wards_total ?? "..."})`}
+                {adminEraMode === "legacy" && selectedDistrict
+                  ? `Xã/Phường (${districtWards?.total ?? "..."})`
+                  : `Phường/Xã mới 2025 (${divisions?.counts.new_wards_total ?? "..."})`}
               </option>
-              {(selectedDistrict ? districtWards?.wards || [] : divisions?.new_wards || []).map((w) => (
+              {(adminEraMode === "legacy" && selectedDistrict
+                ? districtWards?.wards || []
+                : divisions?.new_wards || []
+              ).map((w) => (
                 <option key={w.code} value={w.name}>
                   {w.name}
                 </option>
@@ -481,6 +614,19 @@ export function TopCommandBar() {
 
           <button
             type="button"
+            onClick={() => {
+              setActiveTab("map");
+              setInspectorTab("history");
+            }}
+            title="Mở lịch sử vị trí & điểm đã ghim"
+            className="h-[34px] px-2.5 rounded-full bg-white hover:bg-[#FFFBE0] border-[1.5px] border-[#0D2542] text-[#0D2542] text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+          >
+            <History className="w-3.5 h-3.5 text-[#52A4E0]" />
+            <span className="hidden lg:inline">Lịch sử</span>
+          </button>
+
+          <button
+            type="button"
             onClick={logout}
             title={`Đăng xuất (${user?.full_name})`}
             className="cabin-pill-cream h-[34px] px-3 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
@@ -510,34 +656,7 @@ export function TopCommandBar() {
           </select>
 
           <select
-            aria-label="Chọn Huyện"
-            value={selectedDistrict ? String(selectedDistrict.code) : ""}
-            onChange={(e) => {
-              const code = Number(e.target.value);
-              const found = divisions?.legacy_districts.find((d) => d.code === code);
-              if (!found) {
-                setSelectedDistrict(null);
-                return;
-              }
-              setSelectedDistrict({
-                code: found.code,
-                name: found.name,
-                legacyProvinceName: found.legacy_province_name,
-              });
-              locateAndScan(`${found.name}, ${found.legacy_province_name}`, found.name, true);
-            }}
-            className="h-[36px] px-2.5 rounded-full bg-white border-[1.5px] border-[#0D2542] text-[#0D2542] text-xs font-semibold flex-1 min-w-[115px]"
-          >
-            <option value="">Huyện ({divisions?.counts.legacy_districts_total ?? "..."})</option>
-            {(divisions?.legacy_districts || []).map((d) => (
-              <option key={d.code} value={d.code}>
-                {d.name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Chọn Xã"
+            aria-label="Chọn Phường/Xã mới 2025"
             value={selectedWardName || ""}
             onChange={(e) => {
               const wName = e.target.value;
@@ -546,15 +665,16 @@ export function TopCommandBar() {
                 return;
               }
               setSelectedWardName(wName);
-              const q = selectedDistrict
-                ? `${wName}, ${selectedDistrict.name}, ${selectedDistrict.legacyProvinceName}`
-                : wName;
-              locateAndScan(q, wName, true);
+              const q =
+                adminEraMode === "legacy" && selectedDistrict
+                  ? `${wName}, ${selectedDistrict.name}, ${selectedDistrict.legacyProvinceName}`
+                  : wName;
+              locateAndScan(q, `${wName} · ${selectedProvince.short_name}`, true, "WARD_2025");
             }}
-            className="h-[36px] px-2.5 rounded-full bg-white border-[1.5px] border-[#0D2542] text-[#0D2542] text-xs font-semibold flex-1 min-w-[115px]"
+            className="h-[36px] px-2.5 rounded-full bg-white border-[1.5px] border-[#0D2542] text-[#0D2542] text-xs font-semibold flex-1 min-w-[130px]"
           >
-            <option value="">Xã/Phường</option>
-            {(selectedDistrict ? districtWards?.wards || [] : divisions?.new_wards || []).map((w) => (
+            <option value="">Phường/Xã 2025 ({divisions?.counts.new_wards_total ?? "..."})</option>
+            {(divisions?.new_wards || []).map((w) => (
               <option key={w.code} value={w.name}>
                 {w.name}
               </option>

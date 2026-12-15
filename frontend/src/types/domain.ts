@@ -314,6 +314,7 @@ export interface LocatedLocalityResult {
   lat: number;
   lng: number;
   bbox: [number, number, number, number] | null;
+  boundary_geojson?: GeoJSON.Polygon | GeoJSON.MultiPolygon | null;
   recommended_zoom: number;
   resolved_province_code?: string;
   resolved_province_name?: string;
@@ -327,6 +328,68 @@ export interface LocatedLocalityResult {
     h3_res8: string;
   };
   source: string;
+}
+
+export interface ProvinceBoundaryResult {
+  province_code: string;
+  province_name: string;
+  bbox: [number, number, number, number];
+  boundary_geojson: GeoJSON.Polygon | GeoJSON.MultiPolygon | null;
+  source: string;
+}
+
+export type HistoryPlaceType =
+  | "PROVINCE"
+  | "WARD_2025"
+  | "DISTRICT"
+  | "STREET"
+  | "FOOTPRINT"
+  | "POINT"
+  | "PARCEL"
+  | "LOCATION";
+
+export interface LocationHistoryRecord {
+  history_id: string;
+  user_id: string;
+  province_code: string;
+  province_name: string;
+  place_title: string;
+  place_subtitle: string | null;
+  place_type: HistoryPlaceType;
+  lat: number;
+  lng: number;
+  zoom: number;
+  bbox: [number, number, number, number] | null;
+  boundary_geojson: GeoJSON.Polygon | GeoJSON.MultiPolygon | null;
+  vn2000_x: number | null;
+  vn2000_y: number | null;
+  central_meridian_deg: number | null;
+  planning_alert_level: PlanningAlertLevel | null;
+  planning_land_code: string | null;
+  is_pinned: boolean;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SaveLocationHistoryInput {
+  province_code: string;
+  province_name?: string;
+  place_title: string;
+  place_subtitle?: string | null;
+  place_type?: HistoryPlaceType;
+  lat: number;
+  lng: number;
+  zoom?: number;
+  bbox?: [number, number, number, number] | null;
+  boundary_geojson?: GeoJSON.Polygon | GeoJSON.MultiPolygon | null;
+  vn2000_x?: number | null;
+  vn2000_y?: number | null;
+  central_meridian_deg?: number | null;
+  planning_alert_level?: PlanningAlertLevel | null;
+  planning_land_code?: string | null;
+  is_pinned?: boolean;
+  note?: string | null;
 }
 
 export interface LocationSuggestionItem {
@@ -368,6 +431,7 @@ export interface MicroStreetItem {
   distance_from_center_m: number;
   center_lat: number;
   center_lng: number;
+  bbox?: [number, number, number, number];
   vn2000_center: {
     x_northing: number;
     y_easting: number;
