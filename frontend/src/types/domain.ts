@@ -542,6 +542,42 @@ export interface SurroundingZoneItem {
   geometry: GeoJSON.Polygon | GeoJSON.MultiPolygon | null;
 }
 
+export interface ViewportPlanningZoneItem {
+  zone_id: string;
+  land_code: string;
+  land_name_vi: string;
+  short_meaning: string;
+  zone_name: string;
+  hex_color: string;
+  is_public_acquisition: boolean;
+  is_official_state: boolean;
+  source_label: string;
+  area_sqm: number;
+  label_point: [number, number];
+  geometry: GeoJSON.Polygon | GeoJSON.MultiPolygon;
+}
+
+export interface ViewportPlanningLegendCode {
+  land_code: string;
+  name_vi: string;
+  hex_color: string;
+  is_public_acquisition: boolean;
+  count: number;
+}
+
+export interface ViewportPlanningResponse {
+  province_code: string;
+  province_name: string;
+  center: { lat: number; lng: number };
+  radius_m: number;
+  zone_count: number;
+  official_zone_count: number;
+  zones: ViewportPlanningZoneItem[];
+  legend_codes: ViewportPlanningLegendCode[];
+  cache: string;
+  latency_ms: number;
+}
+
 export interface DecodedLandUseDetail extends LandUseCodeSpec {
   short_meaning: string;
   action_summary: string;

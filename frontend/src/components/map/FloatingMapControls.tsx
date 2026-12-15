@@ -4,6 +4,9 @@ import React, { useState } from "react";
 import {
   Box,
   Building2,
+  ChevronDown,
+  ChevronUp,
+  Eye,
   Flame,
   Layers,
   Loader2,
@@ -17,11 +20,13 @@ import {
   SlidersHorizontal,
   Sparkles,
   Square,
+  Tag,
   Trash2,
   X,
 } from "lucide-react";
 
 import { diachinhApi } from "@/lib/api-client";
+import { LAND_USE_BY_CODE, LAND_USE_TT08 } from "@/lib/land-use-tt08";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useMapStore } from "@/store/useMapStore";
 import type { BasemapMode } from "@/types/domain";
@@ -41,8 +46,15 @@ export function FloatingMapControls() {
     setShowPlanningLayer,
     planningOpacity,
     setPlanningOpacity,
+    showRoadOverlay,
+    setShowRoadOverlay,
+    showPlanningLabels,
+    setShowPlanningLabels,
     showSentinelCover,
     setShowSentinelCover,
+    viewportPlanning,
+    isLoadingViewportPlanning,
+    setSelectedLandCode,
     showMicroStreets,
     setShowMicroStreets,
     showMicroFootprints,
@@ -63,6 +75,7 @@ export function FloatingMapControls() {
   } = useMapStore();
 
   const [layerPanelOpen, setLayerPanelOpen] = useState(false);
+  const [legendExpanded, setLegendExpanded] = useState(true);
   const [wmsModalOpen, setWmsModalOpen] = useState(false);
   const [wmsName, setWmsName] = useState("");
   const [wmsType, setWmsType] = useState<"XYZ" | "WMS">("XYZ");
@@ -118,13 +131,24 @@ export function FloatingMapControls() {
   }
 
   const basemapLabel =
-    basemapMode === "hybrid"
-      ? "Hybrid 2026"
-      : basemapMode === "satellite"
-        ? "Vệ tinh 2026"
+    basemapMode === "roadmap"
+      ? "Đường chuẩn 2x"
+      : basemapMode === "hybrid"
+        ? "Vệ tinh + Đường"
         : basemapMode === "clarity"
           ? "Maxar 2026"
-          : "OSM Live 2026";
+          : "Vệ tinh 2x";
+
+  const quickLegendItems =
+    viewportPlanning?.legend_codes && viewportPlanning.legend_codes.length > 0
+      ? viewportPlanning.legend_codes.slice(0, 10)
+      : LAND_USE_TT08.slice(0, 8).map((c) => ({
+          land_code: c.land_code,
+          name_vi: c.name_vi,
+          hex_color: c.hex_color,
+          is_public_acquisition: c.is_public_acquisition,
+          count: 0,
+        }));
 
   return (
     <>
@@ -250,10 +274,10 @@ export function FloatingMapControls() {
           <div className="grid grid-cols-2 gap-1.5">
             {(
               [
-                { id: "hybrid", label: "Hybrid 2026 2x" },
-                { id: "satellite", label: "Vệ tinh 2026 2x" },
+                { id: "roadmap", label: "Đường chuẩn 2x" },
+                { id: "hybrid", label: "Vệ tinh + Đường" },
                 { id: "clarity", label: "Maxar Vivid 2026" },
-                { id: "roadmap", label: "OSM Live 2026" },
+                { id: "satellite", label: "Vệ tinh thuần 2x" },
               ] as const
             ).map((bm) => (
               <button
@@ -296,6 +320,32 @@ export function FloatingMapControls() {
                 checked={showMicroFootprints}
                 onChange={(e) => setShowMicroFootprints(e.target.checked)}
                 className="w-4 h-4 accent-[#0EA5E9]"
+              />
+            </label>
+
+            <label className="flex items-center justify-between px-3 py-2 rounded-xl border border-[#E0F2FE] bg-[#F8FCFF] text-xs cursor-pointer">
+              <span className="font-semibold text-[#0C4A6E] inline-flex items-center gap-2">
+                <Eye className="w-3.5 h-3.5 text-[#0284C7]" />
+                Đường &amp; Tên phố nổi trên QH
+              </span>
+              <input
+                type="checkbox"
+                checked={showRoadOverlay}
+                onChange={(e) => setShowRoadOverlay(e.target.checked)}
+                className="w-4 h-4 accent-[#0284C7]"
+              />
+            </label>
+
+            <label className="flex items-center justify-between px-3 py-2 rounded-xl border border-[#E0F2FE] bg-[#F8FCFF] text-xs cursor-pointer">
+              <span className="font-semibold text-[#0C4A6E] inline-flex items-center gap-2">
+                <Tag className="w-3.5 h-3.5 text-[#0D2542]" />
+                Nhãn mã đất trên vùng QH
+              </span>
+              <input
+                type="checkbox"
+                checked={showPlanningLabels}
+                onChange={(e) => setShowPlanningLabels(e.target.checked)}
+                className="w-4 h-4 accent-[#0D2542]"
               />
             </label>
 
@@ -407,6 +457,112 @@ export function FloatingMapControls() {
           )}
         </div>
       )}
+
+      {/* Floating Bottom-Left: Crisp Road Switcher + Planning Opacity + Live TT 08/2024 Legend */}
+      <div className="hidden md:flex flex-col gap-2 absolute bottom-10 left-3 z-20 max-w-[300px]">
+        {/* 1-Click Quick Map Mode Bar: Đường chuẩn 2x | Vệ tinh + Đường | Maxar */}
+        <div className="inline-flex items-center gap-1 p-1 rounded-full bg-white/96 backdrop-blur-md border-[1.5px] border-[#0D2542] shadow-[0_2px_0_rgba(13,37,66,0.16)] w-fit">
+          {(
+            [
+              { id: "roadmap", label: "Đường chuẩn" },
+              { id: "hybrid", label: "Vệ tinh + Đường" },
+              { id: "clarity", label: "Maxar" },
+            ] as const
+          ).map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setBasemapMode(m.id)}
+              className={`h-[28px] px-2.5 rounded-full text-[11px] font-extrabold transition-colors cursor-pointer ${
+                basemapMode === m.id
+                  ? "bg-[#0D2542] text-[#FFF6BC]"
+                  : "text-[#0D2542] hover:bg-[#EFF8FF]"
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Floating Compact Planning Clarity & TT 08/2024 Color Legend */}
+        {canPlanning && (
+          <div className="rounded-2xl bg-white/96 backdrop-blur-md border-[1.5px] border-[#0D2542] shadow-[0_3px_0_rgba(13,37,66,0.16)] overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setLegendExpanded((v) => !v)}
+              className="w-full px-3 py-1.5 bg-[#FFFBE0] border-b border-[#0D2542]/15 flex items-center justify-between gap-2 text-[10.5px] font-extrabold text-[#0D2542] cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                {isLoadingViewportPlanning ? (
+                  <Loader2 className="w-3 h-3 animate-spin text-[#0284C7]" />
+                ) : (
+                  <span className="w-2 h-2 rounded-full bg-[#059669]" />
+                )}
+                QUY HOẠCH RÕ ({planningOpacity}%)
+                {viewportPlanning && viewportPlanning.zone_count > 0 && (
+                  <span className="font-mono text-[9.5px] text-[#0284C7]">· {viewportPlanning.zone_count} vùng</span>
+                )}
+              </span>
+              {legendExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+            </button>
+
+            {legendExpanded && (
+              <div className="p-2.5 space-y-2">
+                {/* Inline Planning Opacity Slider + Road-On-Top Quick Toggle */}
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    aria-label="Độ rõ lớp quy hoạch"
+                    min={0}
+                    max={100}
+                    value={showPlanningLayer ? planningOpacity : 0}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (v > 0 && !showPlanningLayer) setShowPlanningLayer(true);
+                      setPlanningOpacity(v);
+                    }}
+                    className="flex-1 h-1.5 accent-[#0D2542] cursor-pointer"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowRoadOverlay(!showRoadOverlay)}
+                    title="Giữ đường đi và tên đường nổi sắc nét trên màu quy hoạch"
+                    className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold border cursor-pointer shrink-0 ${
+                      showRoadOverlay
+                        ? "bg-[#0D2542] text-[#FFF6BC] border-[#0D2542]"
+                        : "bg-white text-[#475569] border-[#B8DCF4]"
+                    }`}
+                  >
+                    Đường nổi
+                  </button>
+                </div>
+
+                {/* Live Thông tư 08/2024 Swatches */}
+                <div className="flex flex-wrap gap-1">
+                  {quickLegendItems.map((item) => (
+                    <button
+                      key={item.land_code}
+                      type="button"
+                      onClick={() => {
+                        const spec = LAND_USE_BY_CODE[item.land_code];
+                        if (spec) setSelectedLandCode(spec);
+                      }}
+                      title={`${item.land_code}: ${item.name_vi}`}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[#0D2542]/25 bg-[#F8FCFF] hover:bg-[#FFFBE0] text-[10px] cursor-pointer"
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-xs border border-black/25 shrink-0"
+                        style={{ backgroundColor: item.hex_color }}
+                      />
+                      <span className="font-mono font-extrabold text-[#0D2542]">{item.land_code}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Modal: Add Official WMS/XYZ Layer */}
       {wmsModalOpen && (

@@ -44,7 +44,9 @@ function getBasemapConfig(mode: BasemapMode): { tiles: string[]; maxzoom: number
       attribution: "© Esri World Imagery Latest 2026 (Maxar Vivid) · DiaChinhVN Pro",
     };
   }
-  if (mode === "satellite") {
+  if (mode === "satellite" || mode === "hybrid") {
+    // In `hybrid` mode, render pure 2x Retina Satellite BELOW planning polygons
+    // and float Google Transparent Roads & Street Labels 2x (`lyrs=h&scale=2&hl=vi`) ABOVE planning!
     return {
       tiles: [
         "https://mt0.google.com/vt/lyrs=s&scale=2&hl=vi&x={x}&y={y}&z={z}",
@@ -53,25 +55,21 @@ function getBasemapConfig(mode: BasemapMode): { tiles: string[]; maxzoom: number
         "https://mt3.google.com/vt/lyrs=s&scale=2&hl=vi&x={x}&y={y}&z={z}",
       ],
       maxzoom: 21,
-      attribution: "© Google Satellite 2026 2x Retina · DiaChinhVN Pro",
-    };
-  }
-  if (mode === "hybrid") {
-    return {
-      tiles: [
-        "https://mt0.google.com/vt/lyrs=y&scale=2&hl=vi&x={x}&y={y}&z={z}",
-        "https://mt1.google.com/vt/lyrs=y&scale=2&hl=vi&x={x}&y={y}&z={z}",
-        "https://mt2.google.com/vt/lyrs=y&scale=2&hl=vi&x={x}&y={y}&z={z}",
-        "https://mt3.google.com/vt/lyrs=y&scale=2&hl=vi&x={x}&y={y}&z={z}",
-      ],
-      maxzoom: 21,
-      attribution: "© Google Hybrid 2026 2x Retina · OSM 2025/2026 · DiaChinhVN Pro",
+      attribution:
+        mode === "hybrid"
+          ? "© Google Satellite + Roads 2x Retina · DiaChinhVN Pro"
+          : "© Google Satellite 2026 2x Retina · DiaChinhVN Pro",
     };
   }
   return {
-    tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-    maxzoom: 19,
-    attribution: "© OpenStreetMap Live 2026 (Ranh giới & Đường mới 2025–2026) · DiaChinhVN Pro",
+    tiles: [
+      "https://mt0.google.com/vt/lyrs=m&scale=2&hl=vi&x={x}&y={y}&z={z}",
+      "https://mt1.google.com/vt/lyrs=m&scale=2&hl=vi&x={x}&y={y}&z={z}",
+      "https://mt2.google.com/vt/lyrs=m&scale=2&hl=vi&x={x}&y={y}&z={z}",
+      "https://mt3.google.com/vt/lyrs=m&scale=2&hl=vi&x={x}&y={y}&z={z}",
+    ],
+    maxzoom: 21,
+    attribution: "© Google Maps Đường đi Chuẩn 2x Retina · DiaChinhVN Pro",
   };
 }
 
@@ -87,8 +85,11 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  const zoneLabelMarkersRef = useRef<maplibregl.Marker[]>([]);
   const streetLookupRef = useRef<Map<string, MicroStreetItem>>(new Map());
   const footprintLookupRef = useRef<Map<string, MicroFootprintItem>>(new Map());
+  const vpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const vpSeqRef = useRef(0);
 
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const {
@@ -99,7 +100,12 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     isHdEnhanced,
     showPlanningLayer,
     planningOpacity,
+    showRoadOverlay,
+    showPlanningLabels,
     showSentinelCover,
+    viewportPlanning,
+    setViewportPlanning,
+    setIsLoadingViewportPlanning,
     showParcelLayer,
     showMicroStreets,
     showMicroFootprints,
@@ -204,9 +210,23 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             maxzoom: 15,
           },
           "zoning-src": { type: "geojson", data: EMPTY_FC },
+          "viewport-zoning-src": { type: "geojson", data: EMPTY_FC },
           "multi-zoning-src": { type: "geojson", data: EMPTY_FC },
           "matched-zone-src": { type: "geojson", data: EMPTY_FC },
           "admin-boundary-src": { type: "geojson", data: EMPTY_FC },
+          // Razor-sharp Google Transparent Roads, Alleys & Vietnamese Street Labels (2x Retina)
+          // Rendered ABOVE planning fills so roads stay 100% readable even at 80% planning opacity!
+          "road-labels-src": {
+            type: "raster",
+            tiles: [
+              "https://mt0.google.com/vt/lyrs=h&scale=2&hl=vi&x={x}&y={y}&z={z}",
+              "https://mt1.google.com/vt/lyrs=h&scale=2&hl=vi&x={x}&y={y}&z={z}",
+              "https://mt2.google.com/vt/lyrs=h&scale=2&hl=vi&x={x}&y={y}&z={z}",
+              "https://mt3.google.com/vt/lyrs=h&scale=2&hl=vi&x={x}&y={y}&z={z}",
+            ],
+            tileSize: 256,
+            maxzoom: 21,
+          },
           "sentinel-landcover-src": {
             type: "raster",
             tiles: [
@@ -270,14 +290,30 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             source: "zoning-src",
             paint: {
               "fill-color": ["coalesce", ["get", "hex_color"], "#6CB7EC"],
-              "fill-opacity": 0.45,
+              "fill-opacity": 0.58,
             },
           },
           {
             id: "zoning-line",
             type: "line",
             source: "zoning-src",
-            paint: { "line-color": "#0D2542", "line-width": 1.3, "line-opacity": 0.8 },
+            paint: { "line-color": "#0D2542", "line-width": 1.8, "line-opacity": 0.9 },
+          },
+          // Auto-Loaded Viewport Thông tư 08/2024 Planning Blocks (Crystal Clear Borders!)
+          {
+            id: "viewport-zoning-fill",
+            type: "fill",
+            source: "viewport-zoning-src",
+            paint: {
+              "fill-color": ["coalesce", ["get", "hex_color"], "#FFA0FF"],
+              "fill-opacity": 0.46,
+            },
+          },
+          {
+            id: "viewport-zoning-line",
+            type: "line",
+            source: "viewport-zoning-src",
+            paint: { "line-color": "#0D2542", "line-width": 1.6, "line-opacity": 0.82 },
           },
           // Live Multi-Source Surrounding Vector Land-Use Zones (TT 08/2024 colors across all 34 provinces!)
           {
@@ -286,14 +322,14 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             source: "multi-zoning-src",
             paint: {
               "fill-color": ["coalesce", ["get", "hex_color"], "#6CB7EC"],
-              "fill-opacity": 0.34,
+              "fill-opacity": 0.42,
             },
           },
           {
             id: "multi-zoning-line",
             type: "line",
             source: "multi-zoning-src",
-            paint: { "line-color": "#0D2542", "line-width": 1.0, "line-opacity": 0.55 },
+            paint: { "line-color": "#0D2542", "line-width": 1.2, "line-opacity": 0.7 },
           },
           // Highlighted Active Matched Planning Zone (Official HCM STNMT GeoServer MultiPolygon or Enclosing OSM Zone!)
           {
@@ -302,14 +338,48 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             source: "matched-zone-src",
             paint: {
               "fill-color": ["coalesce", ["get", "hex_color"], "#FFA0FF"],
-              "fill-opacity": 0.52,
+              "fill-opacity": 0.6,
             },
+          },
+          {
+            id: "matched-zone-casing",
+            type: "line",
+            source: "matched-zone-src",
+            paint: { "line-color": "#FFFFFF", "line-width": 5, "line-opacity": 0.92 },
           },
           {
             id: "matched-zone-line",
             type: "line",
             source: "matched-zone-src",
-            paint: { "line-color": "#0D2542", "line-width": 2.6, "line-opacity": 0.95 },
+            paint: { "line-color": "#0D2542", "line-width": 2.8, "line-opacity": 1 },
+          },
+          // CRISP GOOGLE ROADS, ALLEYS & VIETNAMESE STREET NAMES FLOATING *ON TOP* OF PLANNING COLORS!
+          {
+            id: "road-labels-layer",
+            type: "raster",
+            source: "road-labels-src",
+            minzoom: 5,
+            maxzoom: 22,
+            paint: { "raster-opacity": 0.98, "raster-resampling": "linear" },
+          },
+          // Official 2025/2026 Administrative Boundary Polygon (34 Provinces & 3,321 Wards)
+          {
+            id: "admin-boundary-fill",
+            type: "fill",
+            source: "admin-boundary-src",
+            paint: { "fill-color": "#6CB7EC", "fill-opacity": 0.14 },
+          },
+          {
+            id: "admin-boundary-casing",
+            type: "line",
+            source: "admin-boundary-src",
+            paint: { "line-color": "#FFFFFF", "line-width": 5, "line-opacity": 0.9 },
+          },
+          {
+            id: "admin-boundary-line",
+            type: "line",
+            source: "admin-boundary-src",
+            paint: { "line-color": "#0D2542", "line-width": 2.4, "line-dasharray": [3, 1.5] },
           },
           // Official 2025/2026 Administrative Boundary Polygon (34 Provinces & 3,321 Wards)
           {
@@ -552,9 +622,42 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
       if (useMapStore.getState().measureMode === "none") map.getCanvas().style.cursor = "grab";
     });
 
+    const scheduleViewportPlanningLoad = () => {
+      if (vpTimerRef.current) clearTimeout(vpTimerRef.current);
+      vpTimerRef.current = setTimeout(() => {
+        const st = useMapStore.getState();
+        if (!st.showPlanningLayer || !useAuthStore.getState().hasPermission("perm_planning_map")) return;
+        const z = map.getZoom();
+        if (z < 14) return;
+        const c = map.getCenter();
+        const seq = ++vpSeqRef.current;
+        setIsLoadingViewportPlanning(true);
+        diachinhApi
+          .getViewportPlanningZones({
+            lat: c.lat,
+            lng: c.lng,
+            provinceCode: st.selectedProvince.province_code,
+            radiusM: z >= 16 ? 380 : 480,
+            zoom: Math.round(z),
+          })
+          .then((res) => {
+            if (vpSeqRef.current === seq) setViewportPlanning(res);
+          })
+          .catch(() => {})
+          .finally(() => {
+            if (vpSeqRef.current === seq) setIsLoadingViewportPlanning(false);
+          });
+      }, 420);
+    };
+
     map.on("moveend", () => {
       const c = map.getCenter();
       setMapCenter({ lat: c.lat, lng: c.lng, zoom: Math.round(map.getZoom()) });
+      scheduleViewportPlanningLoad();
+    });
+
+    map.once("load", () => {
+      if (map.getZoom() >= 14) scheduleViewportPlanningLoad();
     });
 
     map.on("mousemove", (ev) => {
@@ -658,9 +761,12 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     mapRef.current = map;
 
     return () => {
+      if (vpTimerRef.current) clearTimeout(vpTimerRef.current);
       ro.disconnect();
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
+      zoneLabelMarkersRef.current.forEach((m) => m.remove());
+      zoneLabelMarkersRef.current = [];
       map.remove();
       mapRef.current = null;
     };
@@ -834,19 +940,30 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         if (src) src.setData(fc);
       };
 
+      if (map.getLayer("road-labels-layer")) {
+        const showRoadsTop = showRoadOverlay && basemapMode !== "satellite";
+        map.setLayoutProperty("road-labels-layer", "visibility", showRoadsTop ? "visible" : "none");
+      }
+
       if (map.getLayer("sentinel-landcover-layer")) {
         map.setLayoutProperty("sentinel-landcover-layer", "visibility", showSentinelCover ? "visible" : "none");
         map.setPaintProperty("sentinel-landcover-layer", "raster-opacity", (planningOpacity / 100) * 0.85);
       }
 
       if (map.getLayer("zoning-fill")) {
-        map.setPaintProperty("zoning-fill", "fill-opacity", (planningOpacity / 100) * 0.72);
+        map.setPaintProperty("zoning-fill", "fill-opacity", (planningOpacity / 100) * 0.78);
+      }
+      if (map.getLayer("viewport-zoning-fill")) {
+        map.setPaintProperty("viewport-zoning-fill", "fill-opacity", (planningOpacity / 100) * 0.65);
+      }
+      if (map.getLayer("viewport-zoning-line")) {
+        map.setPaintProperty("viewport-zoning-line", "line-opacity", Math.min(0.95, (planningOpacity / 100) * 1.1));
       }
       if (map.getLayer("multi-zoning-fill")) {
-        map.setPaintProperty("multi-zoning-fill", "fill-opacity", (planningOpacity / 100) * 0.52);
+        map.setPaintProperty("multi-zoning-fill", "fill-opacity", (planningOpacity / 100) * 0.56);
       }
       if (map.getLayer("matched-zone-fill")) {
-        map.setPaintProperty("matched-zone-fill", "fill-opacity", (planningOpacity / 100) * 0.78);
+        map.setPaintProperty("matched-zone-fill", "fill-opacity", (planningOpacity / 100) * 0.82);
       }
 
       setGeo(
@@ -858,6 +975,27 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
                 type: "Feature",
                 properties: { zoning_id: z.zoning_id, hex_color: z.hex_color, land_code: z.land_code },
                 geometry: { type: "Polygon", coordinates: [z.wgs84_ring] },
+              })),
+            }
+          : EMPTY_FC
+      );
+
+      // Render auto-loaded crystal-clear Viewport Thông tư 08/2024 planning polygons
+      const vpZones = viewportPlanning?.zones || [];
+      setGeo(
+        "viewport-zoning-src",
+        canSeePlanning && showPlanningLayer && vpZones.length > 0
+          ? {
+              type: "FeatureCollection",
+              features: vpZones.map((vz) => ({
+                type: "Feature",
+                properties: {
+                  zone_id: vz.zone_id,
+                  hex_color: vz.hex_color,
+                  land_code: vz.land_code,
+                  is_official: vz.is_official_state ? 1 : 0,
+                },
+                geometry: vz.geometry as GeoJSON.Geometry,
               })),
             }
           : EMPTY_FC
@@ -895,6 +1033,22 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
                     land_code: fastPlanningResult.primary_zone?.land_use.land_code || "ODT",
                   },
                   geometry: fastPlanningResult.matched_geojson as GeoJSON.Geometry,
+                },
+              ],
+            }
+          : EMPTY_FC
+      );
+
+      setGeo(
+        "admin-boundary-src",
+        activeBoundaryGeoJson
+          ? {
+              type: "FeatureCollection",
+              features: [
+                {
+                  type: "Feature",
+                  properties: {},
+                  geometry: activeBoundaryGeoJson,
                 },
               ],
             }
@@ -1127,12 +1281,42 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
           addLabelMarker(edge.midpoint_wgs84[0], edge.midpoint_wgs84[1], `${edge.length_m.toFixed(2)}m`, "white", 0);
         }
       }
+
+      // Render crisp Polylabel Thông tư 08/2024 planning code badges (ODT, TMD, TSC, DGT, DKV, CLN, LUC...)
+      zoneLabelMarkersRef.current.forEach((m) => m.remove());
+      zoneLabelMarkersRef.current = [];
+      if (canSeePlanning && showPlanningLayer && showPlanningLabels && vpZones.length > 0 && map.getZoom() >= 14) {
+        const placed: Array<[number, number]> = [];
+        const minDegSep = map.getZoom() >= 16 ? 0.00055 : 0.0011;
+        const sortedForLabels = [...vpZones].sort(
+          (a, b) =>
+            (a.is_official_state ? 0 : 1) - (b.is_official_state ? 0 : 1) ||
+            (a.is_public_acquisition ? 0 : 1) - (b.is_public_acquisition ? 0 : 1) ||
+            b.area_sqm - a.area_sqm
+        );
+        for (const vz of sortedForLabels) {
+          if (placed.length >= 22) break;
+          const [lx, ly] = vz.label_point;
+          if (placed.some(([px, py]) => Math.hypot(px - lx, py - ly) < minDegSep)) continue;
+          placed.push([lx, ly]);
+
+          const el = document.createElement("div");
+          el.style.pointerEvents = "none";
+          el.style.backgroundColor = vz.hex_color;
+          el.className =
+            "px-1.5 py-0.5 rounded-md border-[1.5px] border-[#0D2542] text-[#0D2542] text-[10px] font-mono font-black leading-none shadow-xs whitespace-nowrap";
+          el.textContent = vz.is_official_state ? `★ ${vz.land_code}` : vz.land_code;
+          const m = new maplibregl.Marker({ element: el }).setLngLat([lx, ly]).addTo(map);
+          zoneLabelMarkersRef.current.push(m);
+        }
+      }
     };
 
     if (map.isStyleLoaded()) updateAllSources();
     else map.once("load", updateAllSources);
   }, [
     zoningPolygons,
+    viewportPlanning,
     fastPlanningResult,
     activeBoundaryGeoJson,
     heatMetrics,
@@ -1141,8 +1325,11 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     selectedFootprint,
     inspectedPoint,
     locatedLocality,
+    basemapMode,
     showPlanningLayer,
     planningOpacity,
+    showRoadOverlay,
+    showPlanningLabels,
     showSentinelCover,
     showParcelLayer,
     showMicroStreets,

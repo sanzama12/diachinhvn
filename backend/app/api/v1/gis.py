@@ -33,7 +33,10 @@ from ...services.fast_planning_service import (
     list_decoded_legend,
 )
 from ...services.micro_explore_service import explore_micro_area, inspect_point_micro
-from ...services.multi_source_planning_service import lookup_multi_source_planning
+from ...services.multi_source_planning_service import (
+    fetch_viewport_planning_zones,
+    lookup_multi_source_planning,
+)
 
 router = APIRouter(prefix="/gis", tags=["GIS Engine & VN-2000"])
 
@@ -415,6 +418,36 @@ async def multi_source_planning_lookup(
 
     response.headers["Server-Timing"] = f"planning-multi;dur={result['latency_ms']}"
     response.headers["X-Planning-Alert"] = result["alert_level"]
+    return {"success": True, "data": result}
+
+
+@router.get("/planning/viewport-zones")
+async def get_viewport_planning_zones(
+    response: Response,
+    lat: float = Query(..., ge=7.0, le=24.5),
+    lng: float = Query(..., ge=101.5, le=115.0),
+    province_code: str | None = Query(default=None),
+    radius_m: int = Query(default=420, ge=180, le=480),
+    zoom: int = Query(default=16, ge=5, le=22),
+    _user: dict[str, Any] = Depends(require_feature_flag("perm_planning_map")),
+) -> dict[str, Any]:
+    """
+    Auto-load crystal-clear Thông tư 08/2024 planning & land-use polygons with Polylabel code centers
+    across the visible viewport (combines Official DB + HCM STNMT GeoServer + OSM Landuse Vector).
+    """
+    try:
+        result = await fetch_viewport_planning_zones(
+            lat=lat,
+            lng=lng,
+            province_code=province_code,
+            radius_m=radius_m,
+            zoom=zoom,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "PROVINCE_NOT_FOUND", "message": str(exc)})
+
+    response.headers["Server-Timing"] = f"planning-vp;dur={result['latency_ms']}"
+    response.headers["Cache-Control"] = "public, s-maxage=120, stale-while-revalidate=600"
     return {"success": True, "data": result}
 
 

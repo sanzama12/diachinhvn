@@ -27,7 +27,7 @@ from typing import Any
 
 import httpx
 
-from diachinh_gis.enterprise_gis import point_to_polyline_distance_m
+from diachinh_gis.enterprise_gis import compute_polylabel, point_to_polyline_distance_m
 from diachinh_gis.land_use_tt08 import LAND_USE_TT08, get_land_use_info
 from diachinh_gis.provinces_34 import detect_province_for_point, get_province_by_code
 from diachinh_gis.spatial_index import latlng_to_h3_cell, latlng_to_quadkey
@@ -815,3 +815,258 @@ async def lookup_multi_source_planning(
         spatial_cache.invalidate_prefix(cache_key)
         spatial_cache.get_or_compute(cache_key, 600, lambda: result)
     return result
+
+
+def _ring_area_sqm_and_label(ring: list[list[float]]) -> tuple[float, list[float]]:
+    """Compute approximate planar area (m²) & optimal Polylabel visual center [lng, lat]."""
+    if len(ring) < 3:
+        return 0.0, [ring[0][0], ring[0][1]] if ring else [0.0, 0.0]
+    lats = [p[1] for p in ring]
+    lngs = [p[0] for p in ring]
+    c_lat = sum(lats) / len(lats)
+    cos_lat = max(0.2, math.cos(math.radians(c_lat)))
+    m_lat = 111_132.92
+    m_lng = 111_319.49 * cos_lat
+    pts_m = [(p[0] * m_lng, p[1] * m_lat) for p in ring]
+    shoelace = 0.0
+    for i in range(len(pts_m)):
+        x1, y1 = pts_m[i]
+        x2, y2 = pts_m[(i + 1) % len(pts_m)]
+        shoelace += x1 * y2 - x2 * y1
+    area_sqm = round(abs(shoelace) * 0.5, 1)
+
+    try:
+        poly_x, poly_y, _ = compute_polylabel(pts_m, precision=1.5)
+        label_pt = [round(poly_x / m_lng, 6), round(poly_y / m_lat, 6)]
+    except Exception:
+        label_pt = [round(sum(lngs) / len(lngs), 6), round(c_lat, 6)]
+    return area_sqm, label_pt
+
+
+def _extract_outer_ring(geom: dict[str, Any] | None) -> list[list[float]] | None:
+    if not isinstance(geom, dict):
+        return None
+    gtype = geom.get("type")
+    coords = geom.get("coordinates") or []
+    if gtype == "Polygon" and coords and isinstance(coords[0], list) and len(coords[0]) >= 3:
+        return coords[0]
+    if gtype == "MultiPolygon" and coords and coords[0] and isinstance(coords[0][0], list) and len(coords[0][0]) >= 3:
+        return coords[0][0]
+    return None
+
+
+async def fetch_viewport_planning_zones(
+    *,
+    lat: float,
+    lng: float,
+    province_code: str | None = None,
+    radius_m: int = 420,
+    zoom: int = 16,
+) -> dict[str, Any]:
+    """
+    Fetch crisp color-coded Thông tư 08/2024 planning & land-use zones covering the active map viewport
+    with exact Polylabel code anchors + live visible legend breakdown!
+    Combines:
+    1. Official Verified DB `zoning_polygons`
+    2. Official Sở TN&MT TP.HCM GeoServer MultiPolygons (5-point cross sampling across viewport)
+    3. Live OpenStreetMap Vector Land-Use / Facility / Park / Water / Agricultural / Industrial blocks (all 34 provinces!)
+    """
+    t0 = time.perf_counter()
+    province = get_province_by_code(province_code) if province_code else detect_province_for_point(lat, lng)
+    eff_r = max(180, min(480, int(radius_m)))
+
+    # Spatial grid RAM cache (~140m cell) -> instant <1ms when panning nearby!
+    gx = round(lng * 700) / 700.0
+    gy = round(lat * 700) / 700.0
+    cache_key = f"vp_plan:v1:{fast_planning_index._version}:{province.province_code}:{gy:.4f}:{gx:.4f}:{eff_r}"
+    cached, hit = spatial_cache.get_or_compute(cache_key, 900, lambda: None)
+    if hit and cached is not None:
+        return {**cached, "cache": "HIT_RAM", "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2)}
+
+    d_lat = eff_r / 111_320.0
+    d_lng = eff_r / (111_320.0 * max(0.2, math.cos(math.radians(lat))))
+    min_lng, min_lat, max_lng, max_lat = lng - d_lng, lat - d_lat, lng + d_lng, lat + d_lat
+
+    zones_out: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+
+    # 1. Local Official Verified DB polygons in viewport
+    fast_planning_index._ensure_built()
+    for z in fast_planning_index._zones_by_province.get(province.province_code, []):
+        zb = z["bbox"]
+        if zb[2] < min_lng or zb[0] > max_lng or zb[3] < min_lat or zb[1] > max_lat:
+            continue
+        decoded = decode_land_use_code(z["land_code"])
+        ring = z["wgs84_ring"]
+        area_sqm, label_pt = _ring_area_sqm_and_label(ring)
+        zid = f"db-{z['zoning_id']}"
+        seen_ids.add(zid)
+        zones_out.append({
+            "zone_id": zid,
+            "land_code": decoded["land_code"],
+            "land_name_vi": decoded["name_vi"],
+            "short_meaning": decoded["short_meaning"],
+            "zone_name": z["zone_name"],
+            "hex_color": decoded["hex_color"],
+            "is_public_acquisition": decoded["is_public_acquisition"],
+            "is_official_state": True,
+            "source_label": z["legal_document"],
+            "area_sqm": z.get("area_sqm") or area_sqm,
+            "label_point": label_pt,
+            "geometry": {"type": "Polygon", "coordinates": [ring]},
+        })
+
+    # 2 & 3. Run Live OSM Vector Viewport Scan + (if TP.HCM) 5-point Official Sở TN&MT GeoServer sample in parallel!
+    async with httpx.AsyncClient(follow_redirects=True, verify=False) as client:
+        osm_bbox_str = f"{min_lng:.6f},{min_lat:.6f},{max_lng:.6f},{max_lat:.6f}"
+
+        async def _load_osm_vp() -> dict[str, Any] | None:
+            try:
+                r = await client.get(OSM_MAP_API_URL, params={"bbox": osm_bbox_str}, headers=_HTTP_HEADERS, timeout=4.2)
+                if r.status_code == 200 and "json" in r.headers.get("content-type", "").lower():
+                    return r.json()
+            except Exception:
+                pass
+            return None
+
+        tasks: list[Any] = [_load_osm_vp()]
+        if _is_in_hcm_geoserver_bounds(lat, lng):
+            sample_pts = [
+                (lat, lng),
+                (lat + d_lat * 0.45, lng),
+                (lat - d_lat * 0.45, lng),
+                (lat, lng + d_lng * 0.45),
+                (lat, lng - d_lng * 0.45),
+            ]
+            for slat, slng in sample_pts:
+                tasks.append(_query_hcm_stnmt_geoserver(client, slat, slng))
+
+        gathered = await asyncio.gather(*tasks, return_exceptions=True)
+
+    osm_raw = gathered[0] if isinstance(gathered[0], dict) else None
+    hcm_samples = [g for g in gathered[1:] if isinstance(g, dict) and g.get("status") == "MATCHED"]
+
+    # Hydrate Official Sở TN&MT TP.HCM MultiPolygons first (highest visual authority!)
+    for hs in hcm_samples:
+        feat = hs.get("matched_feature") or {}
+        geom = feat.get("geometry")
+        outer = _extract_outer_ring(geom)
+        if not geom or not outer:
+            continue
+        decoded = decode_land_use_code(feat["land_code"])
+        area_sqm, label_pt = _ring_area_sqm_and_label(outer)
+        dedup_key = f"hcm-{decoded['land_code']}-{label_pt[0]:.4f}-{label_pt[1]:.4f}"
+        if dedup_key in seen_ids:
+            continue
+        seen_ids.add(dedup_key)
+        zones_out.append({
+            "zone_id": dedup_key,
+            "land_code": decoded["land_code"],
+            "land_name_vi": decoded["name_vi"],
+            "short_meaning": decoded["short_meaning"],
+            "zone_name": feat.get("label_vi") or decoded["name_vi"],
+            "hex_color": decoded["hex_color"],
+            "is_public_acquisition": decoded["is_public_acquisition"],
+            "is_official_state": True,
+            "source_label": hs.get("source_name") or "Sở TN&MT TP.HCM",
+            "area_sqm": feat.get("area_sqm") or area_sqm,
+            "label_point": label_pt,
+            "geometry": geom,
+        })
+
+    # Hydrate Live OSM Vector Land-Use & Facility Polygons (ALL 34 PROVINCES!)
+    is_urban_default = province.admin_type == "Thành phố trực thuộc TW" or zoom >= 15
+    if osm_raw:
+        nodes: dict[int, list[float]] = {}
+        for el in osm_raw.get("elements", []):
+            if el.get("type") == "node" and "lat" in el and "lon" in el:
+                nodes[int(el["id"])] = [round(float(el["lon"]), 6), round(float(el["lat"]), 6)]
+
+        osm_zones: list[dict[str, Any]] = []
+        for el in osm_raw.get("elements", []):
+            if el.get("type") != "way":
+                continue
+            tags = el.get("tags") or {}
+            if not tags:
+                continue
+            ring = [nodes[nid] for nid in el.get("nodes", []) if nid in nodes]
+            if len(ring) < 4 or ring[0] != ring[-1]:
+                continue
+            # Skip plain unmarked small residential houses when larger landuse/facilities exist;
+            # keep ALL landuse, park, school, hospital, commercial, industrial, military, water, farm, forest!
+            has_zone_tag = any(
+                k in tags
+                for k in ("landuse", "amenity", "leisure", "military", "natural", "boundary", "power", "aeroway")
+            )
+            if not has_zone_tag:
+                continue
+            classified = _classify_osm_tags_to_tt08(tags, is_urban=is_urban_default)
+            if not classified:
+                continue
+            code, label = classified
+            decoded = decode_land_use_code(code)
+            area_sqm, label_pt = _ring_area_sqm_and_label(ring)
+            if area_sqm < 120.0:
+                continue
+            zid = f"osm-{el['id']}"
+            if zid in seen_ids:
+                continue
+            seen_ids.add(zid)
+            osm_zones.append({
+                "zone_id": zid,
+                "land_code": decoded["land_code"],
+                "land_name_vi": decoded["name_vi"],
+                "short_meaning": decoded["short_meaning"],
+                "zone_name": label,
+                "hex_color": decoded["hex_color"],
+                "is_public_acquisition": decoded["is_public_acquisition"],
+                "is_official_state": False,
+                "source_label": "OpenStreetMap Landuse Vector (TT 08/2024)",
+                "area_sqm": area_sqm,
+                "label_point": label_pt,
+                "geometry": {"type": "Polygon", "coordinates": [ring]},
+            })
+
+        # Sort larger blocks first (drawn underneath smaller specific schools/parks/commercial blocks!)
+        osm_zones.sort(key=lambda z: -z["area_sqm"])
+        zones_out.extend(osm_zones[:95])
+
+    # Build clean deduplicated Legend of codes actually visible in this viewport
+    legend_map: dict[str, dict[str, Any]] = {}
+    for z in zones_out:
+        c = z["land_code"]
+        entry = legend_map.setdefault(
+            c,
+            {
+                "land_code": c,
+                "name_vi": z["land_name_vi"],
+                "hex_color": z["hex_color"],
+                "is_public_acquisition": z["is_public_acquisition"],
+                "count": 0,
+            },
+        )
+        entry["count"] += 1
+
+    legend_codes = sorted(
+        legend_map.values(),
+        key=lambda item: (0 if item["is_public_acquisition"] else 1, -item["count"]),
+    )
+
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    payload = {
+        "province_code": province.province_code,
+        "province_name": province.name_vi,
+        "center": {"lat": round(lat, 6), "lng": round(lng, 6)},
+        "radius_m": eff_r,
+        "zone_count": len(zones_out),
+        "official_zone_count": sum(1 for z in zones_out if z["is_official_state"]),
+        "zones": zones_out,
+        "legend_codes": legend_codes,
+        "cache": "MISS_LIVE",
+        "latency_ms": elapsed_ms,
+    }
+
+    if zones_out:
+        spatial_cache.invalidate_prefix(cache_key)
+        spatial_cache.get_or_compute(cache_key, 900, lambda: payload)
+    return payload

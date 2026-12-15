@@ -23,6 +23,7 @@ import type {
   MicroStreetItem,
   ParcelVertexVN2000,
   ProvinceRecord,
+  ViewportPlanningResponse,
   WorkspaceTab,
 } from "@/types/domain";
 
@@ -119,8 +120,19 @@ interface MapWorkspaceState {
   planningOpacity: number;
   setPlanningOpacity: (v: number) => void;
 
+  showRoadOverlay: boolean;
+  setShowRoadOverlay: (v: boolean) => void;
+
+  showPlanningLabels: boolean;
+  setShowPlanningLabels: (v: boolean) => void;
+
   showSentinelCover: boolean;
   setShowSentinelCover: (v: boolean) => void;
+
+  viewportPlanning: ViewportPlanningResponse | null;
+  setViewportPlanning: (vp: ViewportPlanningResponse | null) => void;
+  isLoadingViewportPlanning: boolean;
+  setIsLoadingViewportPlanning: (v: boolean) => void;
 
   showParcelLayer: boolean;
   setShowParcelLayer: (v: boolean) => void;
@@ -189,6 +201,7 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
       selectedFootprint: null,
       inspectedPoint: null,
       fastPlanningResult: null,
+      viewportPlanning: null,
       alertBannerDismissed: false,
       mapCenter: { lat: prov.centroid_lat, lng: prov.centroid_lng, zoom: 11 },
       flyToTarget: {
@@ -445,11 +458,22 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
 
   showPlanningLayer: true,
   setShowPlanningLayer: (showPlanningLayer) => set({ showPlanningLayer }),
-  planningOpacity: 65,
+  planningOpacity: 74,
   setPlanningOpacity: (planningOpacity) => set({ planningOpacity }),
+
+  showRoadOverlay: true,
+  setShowRoadOverlay: (showRoadOverlay) => set({ showRoadOverlay }),
+
+  showPlanningLabels: true,
+  setShowPlanningLabels: (showPlanningLabels) => set({ showPlanningLabels }),
 
   showSentinelCover: false,
   setShowSentinelCover: (showSentinelCover) => set({ showSentinelCover }),
+
+  viewportPlanning: null,
+  setViewportPlanning: (viewportPlanning) => set({ viewportPlanning }),
+  isLoadingViewportPlanning: false,
+  setIsLoadingViewportPlanning: (isLoadingViewportPlanning) => set({ isLoadingViewportPlanning }),
 
   showParcelLayer: true,
   setShowParcelLayer: (showParcelLayer) => set({ showParcelLayer }),

@@ -35,6 +35,7 @@ import type {
   SaveLocationHistoryInput,
   StateLandPriceRecord,
   UserProfile,
+  ViewportPlanningResponse,
   ZoningPolygonRecord,
 } from "@/types/domain";
 
@@ -1225,6 +1226,23 @@ export const diachinhApi = {
     return apiFetch<FastPlanningRegionSummary>(
       `/gis/planning/region-summary?province_code=${encodeURIComponent(provinceCode)}`
     );
+  },
+
+  async getViewportPlanningZones(params: {
+    lat: number;
+    lng: number;
+    provinceCode?: string;
+    radiusM?: number;
+    zoom?: number;
+  }): Promise<ViewportPlanningResponse> {
+    const qs = new URLSearchParams({
+      lat: String(params.lat),
+      lng: String(params.lng),
+      radius_m: String(params.radiusM ?? 420),
+      zoom: String(params.zoom ?? 16),
+    });
+    if (params.provinceCode) qs.set("province_code", params.provinceCode);
+    return apiFetch<ViewportPlanningResponse>(`/gis/planning/viewport-zones?${qs.toString()}`);
   },
 
   async getPlanningLegend(): Promise<DecodedLandUseDetail[]> {
