@@ -2,8 +2,6 @@
 
 import React, { useEffect, useMemo, useRef } from "react";
 import maplibregl from "maplibre-gl";
-import { MapboxOverlay } from "@deck.gl/mapbox";
-import { PathLayer, PolygonLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
 
 import { diachinhApi } from "@/lib/api-client";
 import {
@@ -34,13 +32,7 @@ function getBasemapTileUrls(mode: BasemapMode): string[] {
   return ["https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}"];
 }
 
-function hexToRgba(hex: string, alpha: number): [number, number, number, number] {
-  const clean = hex.replace("#", "");
-  const r = parseInt(clean.slice(0, 2), 16) || 14;
-  const g = parseInt(clean.slice(2, 4), 16) || 165;
-  const b = parseInt(clean.slice(4, 6), 16) || 233;
-  return [r, g, b, Math.round(alpha * 255)];
-}
+const EMPTY_FC: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
 interface DiaChinhMapProps {
   zoningPolygons?: ZoningPolygonRecord[];
@@ -50,8 +42,9 @@ interface DiaChinhMapProps {
 export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const deckRef = useRef<MapboxOverlay | null>(null);
-  const deckPickedRef = useRef(false);
+  const markersRef = useRef<maplibregl.Marker[]>([]);
+  const streetLookupRef = useRef<Map<string, MicroStreetItem>>(new Map());
+  const footprintLookupRef = useRef<Map<string, MicroFootprintItem>>(new Map());
 
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const {
@@ -102,12 +95,20 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     return { totalDistance, areaSqm };
   }, [measureMode, measurePoints]);
 
-  // Initialize MapLibre GL + Deck.gl WebGL Overlay
+  // 1. Initialize Pure Native MapLibre GL Map (100% Unblocked Drag/Pan/Zoom/Touch!)
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
     const map = new maplibregl.Map({
       container: containerRef.current,
+      interactive: true,
+      dragPan: true,
+      scrollZoom: true,
+      boxZoom: true,
+      dragRotate: true,
+      touchZoomRotate: true,
+      doubleClickZoom: true,
+      keyboard: true,
       style: {
         version: 8,
         sources: {
@@ -116,8 +117,20 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             tiles: getBasemapTileUrls(basemapMode),
             tileSize: 256,
             maxzoom: 21,
-            attribution: "© Google Satellite · OpenStreetMap · DiaChinhVN Pro",
+            attribution: "© Google Maps · OpenStreetMap · DiaChinhVN Pro",
           },
+          "zoning-src": { type: "geojson", data: EMPTY_FC },
+          "heat-src": { type: "geojson", data: EMPTY_FC },
+          "streets-src": { type: "geojson", data: EMPTY_FC },
+          "selected-street-src": { type: "geojson", data: EMPTY_FC },
+          "footprints-src": { type: "geojson", data: EMPTY_FC },
+          "selected-footprint-src": { type: "geojson", data: EMPTY_FC },
+          "parcel-src": { type: "geojson", data: EMPTY_FC },
+          "parcel-corners-src": { type: "geojson", data: EMPTY_FC },
+          "focus-pin-src": { type: "geojson", data: EMPTY_FC },
+          "measure-poly-src": { type: "geojson", data: EMPTY_FC },
+          "measure-line-src": { type: "geojson", data: EMPTY_FC },
+          "measure-pts-src": { type: "geojson", data: EMPTY_FC },
         },
         layers: [
           {
@@ -126,6 +139,183 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             source: "basemap-raster",
             minzoom: 0,
             maxzoom: 22,
+          },
+          // Official Zoning Polygons
+          {
+            id: "zoning-fill",
+            type: "fill",
+            source: "zoning-src",
+            paint: {
+              "fill-color": ["coalesce", ["get", "hex_color"], "#6CB7EC"],
+              "fill-opacity": 0.45,
+            },
+          },
+          {
+            id: "zoning-line",
+            type: "line",
+            source: "zoning-src",
+            paint: {
+              "line-color": "#0D2542",
+              "line-width": 1.2,
+              "line-opacity": 0.75,
+            },
+          },
+          // H3 Heat Index
+          {
+            id: "heat-fill",
+            type: "fill",
+            source: "heat-src",
+            paint: {
+              "fill-color": ["coalesce", ["get", "heat_color_hex"], "#60A5FA"],
+              "fill-opacity": 0.5,
+            },
+          },
+          {
+            id: "heat-line",
+            type: "line",
+            source: "heat-src",
+            paint: { "line-color": "#FFFFFF", "line-width": 1.2 },
+          },
+          // Live Micro-Streets & Alleys
+          {
+            id: "streets-casing",
+            type: "line",
+            source: "streets-src",
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: {
+              "line-color": "#0D2542",
+              "line-width": ["case", ["==", ["get", "road_class"], "ALLEY"], 4, 6],
+              "line-opacity": 0.45,
+            },
+          },
+          {
+            id: "streets-line",
+            type: "line",
+            source: "streets-src",
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: {
+              "line-color": ["case", ["==", ["get", "road_class"], "ALLEY"], "#FFF6BC", "#7DD3FC"],
+              "line-width": ["case", ["==", ["get", "road_class"], "ALLEY"], 2.4, 3.8],
+              "line-opacity": 0.92,
+            },
+          },
+          // Selected Glowing Street
+          {
+            id: "selected-street-casing",
+            type: "line",
+            source: "selected-street-src",
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: { "line-color": "#FFFFFF", "line-width": 9, "line-opacity": 0.95 },
+          },
+          {
+            id: "selected-street-line",
+            type: "line",
+            source: "selected-street-src",
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: { "line-color": "#0EA5E9", "line-width": 5.5, "line-opacity": 1 },
+          },
+          // Live Micro-Lot / Building Footprints
+          {
+            id: "footprints-fill",
+            type: "fill",
+            source: "footprints-src",
+            paint: { "fill-color": "#6CB7EC", "fill-opacity": 0.25 },
+          },
+          {
+            id: "footprints-line",
+            type: "line",
+            source: "footprints-src",
+            paint: { "line-color": "#E0F2FE", "line-width": 1.3 },
+          },
+          {
+            id: "selected-footprint-fill",
+            type: "fill",
+            source: "selected-footprint-src",
+            paint: { "fill-color": "#FFF6BC", "fill-opacity": 0.52 },
+          },
+          {
+            id: "selected-footprint-line",
+            type: "line",
+            source: "selected-footprint-src",
+            paint: { "line-color": "#0D2542", "line-width": 2.8 },
+          },
+          // Active Digitized VN-2000 Parcel
+          {
+            id: "parcel-fill",
+            type: "fill",
+            source: "parcel-src",
+            paint: { "fill-color": "#6CB7EC", "fill-opacity": 0.35 },
+          },
+          {
+            id: "parcel-casing",
+            type: "line",
+            source: "parcel-src",
+            paint: { "line-color": "#FFFFFF", "line-width": 4.5 },
+          },
+          {
+            id: "parcel-line",
+            type: "line",
+            source: "parcel-src",
+            paint: { "line-color": "#0D2542", "line-width": 2.2 },
+          },
+          {
+            id: "parcel-corners",
+            type: "circle",
+            source: "parcel-corners-src",
+            paint: {
+              "circle-radius": 4.5,
+              "circle-color": "#FFF6BC",
+              "circle-stroke-color": "#0D2542",
+              "circle-stroke-width": 2,
+            },
+          },
+          // Focus Pin (Locality or Clicked Point)
+          {
+            id: "focus-pin-halo",
+            type: "circle",
+            source: "focus-pin-src",
+            paint: {
+              "circle-radius": 14,
+              "circle-color": "#6CB7EC",
+              "circle-opacity": 0.32,
+              "circle-stroke-color": "#0D2542",
+              "circle-stroke-width": 2,
+            },
+          },
+          {
+            id: "focus-pin-core",
+            type: "circle",
+            source: "focus-pin-src",
+            paint: {
+              "circle-radius": 5.5,
+              "circle-color": "#FFF6BC",
+              "circle-stroke-color": "#0D2542",
+              "circle-stroke-width": 2,
+            },
+          },
+          // Interactive Ruler Layers
+          {
+            id: "measure-fill",
+            type: "fill",
+            source: "measure-poly-src",
+            paint: { "fill-color": "#6CB7EC", "fill-opacity": 0.32 },
+          },
+          {
+            id: "measure-line",
+            type: "line",
+            source: "measure-line-src",
+            paint: { "line-color": "#F59E0B", "line-width": 3, "line-dasharray": [2, 1] },
+          },
+          {
+            id: "measure-pts",
+            type: "circle",
+            source: "measure-pts-src",
+            paint: {
+              "circle-radius": 5,
+              "circle-color": "#FFF6BC",
+              "circle-stroke-color": "#0D2542",
+              "circle-stroke-width": 2,
+            },
           },
         ],
       },
@@ -139,11 +329,22 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "bottom-right");
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: "metric" }), "bottom-left");
 
-    const deckOverlay = new MapboxOverlay({
-      interleaved: false,
-      layers: [],
+    // Hover pointer cue on interactive footprints & streets
+    for (const lid of ["footprints-fill", "streets-line"]) {
+      map.on("mouseenter", lid, () => {
+        if (useMapStore.getState().measureMode === "none") map.getCanvas().style.cursor = "pointer";
+      });
+      map.on("mouseleave", lid, () => {
+        map.getCanvas().style.cursor = useMapStore.getState().measureMode === "none" ? "grab" : "crosshair";
+      });
+    }
+
+    map.on("dragstart", () => {
+      if (useMapStore.getState().measureMode === "none") map.getCanvas().style.cursor = "grabbing";
     });
-    map.addControl(deckOverlay as unknown as maplibregl.IControl);
+    map.on("dragend", () => {
+      if (useMapStore.getState().measureMode === "none") map.getCanvas().style.cursor = "grab";
+    });
 
     map.on("moveend", () => {
       const c = map.getCenter();
@@ -166,47 +367,79 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
       });
     });
 
+    // Native Click Handling (MapLibre automatically suppresses `click` during dragPan!)
     map.on("click", async (ev) => {
-      // Skip if Deck.gl already handled clicking a street or lot footprint
-      if (deckPickedRef.current) {
-        deckPickedRef.current = false;
-        return;
-      }
       const state = useMapStore.getState();
       if (state.measureMode !== "none") {
         addMeasurePoint([ev.lngLat.lng, ev.lngLat.lat]);
         return;
       }
-      // Enterprise Click-Anywhere Micro-Point Inspector
+
+      // 1. Check if user clicked an individual building/lot footprint
+      const fpHits = map.queryRenderedFeatures(ev.point, { layers: ["footprints-fill"] });
+      if (fpHits.length > 0) {
+        const fpId = String(fpHits[0].properties?.footprint_id || "");
+        const fp = footprintLookupRef.current.get(fpId);
+        if (fp) {
+          setSelectedFootprint(fp);
+          return;
+        }
+      }
+
+      // 2. Check if user clicked a highlighted street / alley
+      const stHits = map.queryRenderedFeatures(ev.point, { layers: ["streets-line", "streets-casing"] });
+      if (stHits.length > 0) {
+        const stId = String(stHits[0].properties?.street_id || "");
+        const st = streetLookupRef.current.get(stId);
+        if (st) {
+          setSelectedStreet(st);
+          return;
+        }
+      }
+
+      // 3. Otherwise reverse-inspect the exact clicked coordinate (VN-2000 + nearest road)
       const { lat, lng } = ev.lngLat;
       setIsInspectingPoint(true);
       try {
         const res = await diachinhApi.inspectPoint(lat, lng, state.selectedProvince.province_code);
         setInspectedPoint(res);
       } catch {
-        // Silent graceful fallback
+        // Ignore network hiccup
       } finally {
         setIsInspectingPoint(false);
       }
     });
 
+    // Automatically resize MapLibre canvas whenever Right Drawer opens/closes or window resizes!
+    const ro = new ResizeObserver(() => {
+      map.resize();
+    });
+    ro.observe(containerRef.current);
+
     mapRef.current = map;
-    deckRef.current = deckOverlay;
 
     return () => {
+      ro.disconnect();
+      markersRef.current.forEach((m) => m.remove());
+      markersRef.current = [];
       map.remove();
       mapRef.current = null;
-      deckRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Switch Basemap dynamically
+  // 2. Update cursor style when switching Measure mode
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
+    map.getCanvas().style.cursor = measureMode !== "none" ? "crosshair" : "grab";
+  }, [measureMode]);
 
-    const applyBasemap = () => {
+  // 3. Switch Basemap dynamically (Hybrid / Satellite / Roadmap)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const apply = () => {
       if (map.getLayer("basemap-layer")) map.removeLayer("basemap-layer");
       if (map.getSource("basemap-raster")) map.removeSource("basemap-raster");
       map.addSource("basemap-raster", {
@@ -215,24 +448,22 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         tileSize: 256,
         maxzoom: 21,
       });
-      const firstLayerId = map.getStyle().layers?.[0]?.id;
+      const firstId = map.getStyle().layers?.[0]?.id;
       map.addLayer(
         { id: "basemap-layer", type: "raster", source: "basemap-raster", minzoom: 0, maxzoom: 22 },
-        firstLayerId
+        firstId
       );
     };
-    if (map.isStyleLoaded()) applyBasemap();
-    else map.once("load", applyBasemap);
+    if (map.isStyleLoaded()) apply();
+    else map.once("load", apply);
   }, [basemapMode]);
 
-  // Custom Provincial WMS / XYZ Layers
+  // 4. Custom Provincial WMS / XYZ Raster Layers
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-
-    const syncOverlays = () => {
-      const existingStyle = map.getStyle();
-      const existingIds = (existingStyle.layers || [])
+    const sync = () => {
+      const existingIds = (map.getStyle().layers || [])
         .map((l) => l.id)
         .filter((id) => id.startsWith("custom-wms-layer-"));
       for (const lid of existingIds) {
@@ -241,303 +472,266 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         if (map.getSource(sid)) map.removeSource(sid);
       }
       if (!canSeePlanning || !showPlanningLayer) return;
-      for (const overlay of customOverlays) {
-        if (!overlay.visible || !overlay.tileUrl) continue;
-        const sid = `custom-wms-src-${overlay.id}`;
-        const lid = `custom-wms-layer-${overlay.id}`;
-        map.addSource(sid, { type: "raster", tiles: [overlay.tileUrl], tileSize: 256 });
-        map.addLayer({ id: lid, type: "raster", source: sid, paint: { "raster-opacity": planningOpacity / 100 } });
+      for (const ov of customOverlays) {
+        if (!ov.visible || !ov.tileUrl) continue;
+        const sid = `custom-wms-src-${ov.id}`;
+        const lid = `custom-wms-layer-${ov.id}`;
+        map.addSource(sid, { type: "raster", tiles: [ov.tileUrl], tileSize: 256 });
+        map.addLayer({ id: lid, type: "raster", source: sid, paint: { "raster-opacity": planningOpacity / 100 } }, "zoning-fill");
       }
     };
-    if (map.isStyleLoaded()) syncOverlays();
-    else map.once("load", syncOverlays);
+    if (map.isStyleLoaded()) sync();
+    else map.once("load", sync);
   }, [customOverlays, showPlanningLayer, planningOpacity, canSeePlanning]);
 
-  // Fly-to camera target
+  // 5. Smooth Fly-To Camera (yields immediately if user starts dragging!)
   useEffect(() => {
     if (!flyToTarget || !mapRef.current) return;
     mapRef.current.flyTo({
       center: [flyToTarget.lng, flyToTarget.lat],
       zoom: flyToTarget.zoom,
-      duration: 800,
-      essential: true,
+      duration: 750,
     });
   }, [flyToTarget]);
 
-  // Render all Deck.gl GPU Layers (Streets, Lots/Polylabel, Zoning, Heat, Active Parcel, Clicked Point, Ruler)
+  // 6. Sync All Native WebGL GeoJSON Data Sources & Non-Blocking HTML Labels
   useEffect(() => {
-    const overlay = deckRef.current;
-    if (!overlay) return;
+    const map = mapRef.current;
+    if (!map) return;
 
-    const layers: unknown[] = [];
+    const updateAllSources = () => {
+      const setGeo = (srcId: string, fc: GeoJSON.FeatureCollection) => {
+        const src = map.getSource(srcId) as maplibregl.GeoJSONSource | undefined;
+        if (src) src.setData(fc);
+      };
 
-    // 1. Official Zoning Polygons
-    if (canSeePlanning && showPlanningLayer && zoningPolygons.length > 0) {
-      layers.push(
-        new PolygonLayer({
-          id: "official-zoning-layer",
-          data: zoningPolygons,
-          getPolygon: (d: ZoningPolygonRecord) => d.wgs84_ring,
-          getFillColor: (d: ZoningPolygonRecord) => hexToRgba(d.hex_color, (planningOpacity / 100) * 0.72),
-          getLineColor: [12, 74, 110, 180],
-          lineWidthMinPixels: 1.5,
-          pickable: true,
-        })
+      // Zoning
+      if (map.getLayer("zoning-fill")) {
+        map.setPaintProperty("zoning-fill", "fill-opacity", (planningOpacity / 100) * 0.72);
+      }
+      setGeo(
+        "zoning-src",
+        canSeePlanning && showPlanningLayer && zoningPolygons.length > 0
+          ? {
+              type: "FeatureCollection",
+              features: zoningPolygons.map((z) => ({
+                type: "Feature",
+                properties: { zoning_id: z.zoning_id, hex_color: z.hex_color, land_code: z.land_code },
+                geometry: { type: "Polygon", coordinates: [z.wgs84_ring] },
+              })),
+            }
+          : EMPTY_FC
       );
-    }
 
-    // 2. H3 Heat Index Hexagons
-    if (canSeeHeat && showHeatmapLayer && heatMetrics.length > 0) {
-      layers.push(
-        new PolygonLayer({
-          id: "h3-heat-index-layer",
-          data: heatMetrics,
-          getPolygon: (d: HeatIndexMetricRecord) => d.hexagon_wgs84_ring,
-          getFillColor: (d: HeatIndexMetricRecord) => hexToRgba(d.heat_color_hex, 0.55),
-          getLineColor: [255, 255, 255, 220],
-          lineWidthMinPixels: 1.5,
-        })
+      // Heat Index
+      setGeo(
+        "heat-src",
+        canSeeHeat && showHeatmapLayer && heatMetrics.length > 0
+          ? {
+              type: "FeatureCollection",
+              features: heatMetrics.map((h) => ({
+                type: "Feature",
+                properties: { metric_id: h.metric_id, heat_color_hex: h.heat_color_hex },
+                geometry: { type: "Polygon", coordinates: [h.hexagon_wgs84_ring] },
+              })),
+            }
+          : EMPTY_FC
       );
-    }
 
-    // 3. Enterprise Live Micro-Streets & Alleys (Clickable glowing Sea Blue paths!)
-    if (showMicroStreets && microExplore?.streets?.length) {
-      const flatSegments: Array<{ path: [number, number][]; street: MicroStreetItem }> = [];
-      for (const st of microExplore.streets) {
-        for (const seg of st.segments) {
-          flatSegments.push({ path: seg, street: st });
+      // Live Micro-Streets & Lookup
+      const sMap = new Map<string, MicroStreetItem>();
+      const streetFeatures: GeoJSON.Feature[] = [];
+      if (showMicroStreets && microExplore?.streets?.length) {
+        for (const st of microExplore.streets) {
+          sMap.set(st.street_id, st);
+          for (const seg of st.segments) {
+            streetFeatures.push({
+              type: "Feature",
+              properties: { street_id: st.street_id, road_class: st.road_class, name: st.name },
+              geometry: { type: "LineString", coordinates: seg },
+            });
+          }
         }
       }
-      layers.push(
-        new PathLayer({
-          id: "micro-streets-layer",
-          data: flatSegments,
-          getPath: (d) => d.path,
-          getColor: (d) => {
-            if (selectedStreet?.street_id === d.street.street_id) return [255, 255, 255, 255];
-            return d.street.road_class === "ALLEY" ? [125, 211, 252, 185] : [56, 189, 248, 225];
-          },
-          getWidth: (d) => (selectedStreet?.street_id === d.street.street_id ? 8 : d.street.road_class === "ALLEY" ? 2.5 : 4),
-          widthUnits: "pixels",
-          pickable: true,
-          onClick: (info) => {
-            if (info.object?.street) {
-              deckPickedRef.current = true;
-              setSelectedStreet(info.object.street);
+      streetLookupRef.current = sMap;
+      setGeo("streets-src", { type: "FeatureCollection", features: streetFeatures });
+
+      // Selected Street Highlight
+      setGeo(
+        "selected-street-src",
+        selectedStreet
+          ? {
+              type: "FeatureCollection",
+              features: selectedStreet.segments.map((seg) => ({
+                type: "Feature",
+                properties: { name: selectedStreet.name },
+                geometry: { type: "LineString", coordinates: seg },
+              })),
             }
-          },
-        })
+          : EMPTY_FC
       );
 
-      if (selectedStreet) {
-        layers.push(
-          new PathLayer({
-            id: "selected-street-highlight",
-            data: selectedStreet.segments.map((seg) => ({ path: seg })),
-            getPath: (d) => d.path,
-            getColor: [14, 165, 233, 255],
-            widthMinPixels: 5,
-            widthUnits: "pixels",
-          })
-        );
+      // Live Building / Micro-Lot Footprints
+      const fpMap = new Map<string, MicroFootprintItem>();
+      const fpFeatures: GeoJSON.Feature[] = [];
+      if (showMicroFootprints && microExplore?.footprints?.length) {
+        for (const fp of microExplore.footprints) {
+          fpMap.set(fp.footprint_id, fp);
+          fpFeatures.push({
+            type: "Feature",
+            properties: { footprint_id: fp.footprint_id, area_sqm: fp.area_sqm },
+            geometry: { type: "Polygon", coordinates: [fp.wgs84_ring] },
+          });
+        }
       }
-    }
+      footprintLookupRef.current = fpMap;
+      setGeo("footprints-src", { type: "FeatureCollection", features: fpFeatures });
 
-    // 4. Enterprise Individual Building / Lot Footprints with Polylabel Interior Labels
-    if (showMicroFootprints && microExplore?.footprints?.length) {
-      layers.push(
-        new PolygonLayer({
-          id: "micro-footprints-layer",
-          data: microExplore.footprints,
-          getPolygon: (d: MicroFootprintItem) => d.wgs84_ring,
-          getFillColor: (d: MicroFootprintItem) =>
-            selectedFootprint?.footprint_id === d.footprint_id
-              ? [14, 165, 233, 145]
-              : [56, 189, 248, 52],
-          getLineColor: (d: MicroFootprintItem) =>
-            selectedFootprint?.footprint_id === d.footprint_id
-              ? [255, 255, 255, 255]
-              : [186, 230, 253, 225],
-          lineWidthMinPixels: 1.5,
-          stroked: true,
-          filled: true,
-          pickable: true,
-          onClick: (info) => {
-            if (info.object) {
-              deckPickedRef.current = true;
-              setSelectedFootprint(info.object as MicroFootprintItem);
+      setGeo(
+        "selected-footprint-src",
+        selectedFootprint
+          ? {
+              type: "FeatureCollection",
+              features: [
+                {
+                  type: "Feature",
+                  properties: { footprint_id: selectedFootprint.footprint_id },
+                  geometry: { type: "Polygon", coordinates: [selectedFootprint.wgs84_ring] },
+                },
+              ],
             }
-          },
-        })
+          : EMPTY_FC
       );
 
-      // Polylabel area tags (only when zoomed in Z17+ or for selected footprint so map stays ultra clean!)
-      const labeledFootprints = microExplore.footprints.filter(
-        (fp) => selectedFootprint?.footprint_id === fp.footprint_id || cursor.zoom >= Math.max(17, fp.min_label_zoom)
+      // Active Digitized VN-2000 Parcel
+      setGeo(
+        "parcel-src",
+        showParcelLayer && activeParcel
+          ? {
+              type: "FeatureCollection",
+              features: [
+                {
+                  type: "Feature",
+                  properties: {},
+                  geometry: { type: "Polygon", coordinates: [activeParcel.geometry.wgs84_ring] },
+                },
+              ],
+            }
+          : EMPTY_FC
       );
-      if (labeledFootprints.length > 0) {
-        layers.push(
-          new TextLayer({
-            id: "micro-footprints-polylabel",
-            data: labeledFootprints,
-            getPosition: (d: MicroFootprintItem) => d.polylabel_wgs84,
-            getText: (d: MicroFootprintItem) => `${d.area_sqm}m²`,
-            getSize: 10.5,
-            getColor: [12, 74, 110, 255],
-            background: true,
-            getBackgroundColor: [255, 255, 255, 225],
-            backgroundPadding: [4, 2],
-            fontFamily: "Be Vietnam Pro, sans-serif",
-            fontWeight: 700,
-          })
-        );
+      setGeo(
+        "parcel-corners-src",
+        showParcelLayer && activeParcel
+          ? {
+              type: "FeatureCollection",
+              features: activeParcel.geometry.wgs84_ring.slice(0, -1).map((coord) => ({
+                type: "Feature",
+                properties: {},
+                geometry: { type: "Point", coordinates: coord },
+              })),
+            }
+          : EMPTY_FC
+      );
+
+      // Focus Pin
+      const pinInfo = inspectedPoint
+        ? {
+            lng: inspectedPoint.wgs84.lng,
+            lat: inspectedPoint.wgs84.lat,
+            label:
+              inspectedPoint.address.road ||
+              `X ${inspectedPoint.vn2000.x_northing.toFixed(0)} · Y ${inspectedPoint.vn2000.y_easting.toFixed(0)}`,
+          }
+        : locatedLocality
+          ? { lng: locatedLocality.lng, lat: locatedLocality.lat, label: locatedLocality.queryLabel }
+          : null;
+
+      setGeo(
+        "focus-pin-src",
+        pinInfo
+          ? {
+              type: "FeatureCollection",
+              features: [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [pinInfo.lng, pinInfo.lat] } }],
+            }
+          : EMPTY_FC
+      );
+
+      // Interactive Ruler
+      setGeo(
+        "measure-poly-src",
+        measureMode === "area" && measurePoints.length >= 3
+          ? {
+              type: "FeatureCollection",
+              features: [
+                {
+                  type: "Feature",
+                  properties: {},
+                  geometry: { type: "Polygon", coordinates: [[...measurePoints, measurePoints[0]]] },
+                },
+              ],
+            }
+          : EMPTY_FC
+      );
+      setGeo(
+        "measure-line-src",
+        measurePoints.length >= 2
+          ? {
+              type: "FeatureCollection",
+              features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: measurePoints } }],
+            }
+          : EMPTY_FC
+      );
+      setGeo(
+        "measure-pts-src",
+        measurePoints.length > 0
+          ? {
+              type: "FeatureCollection",
+              features: measurePoints.map((pt) => ({
+                type: "Feature",
+                properties: {},
+                geometry: { type: "Point", coordinates: pt },
+              })),
+            }
+          : EMPTY_FC
+      );
+
+      // Non-blocking pointer-events-none crisp Vietnamese Cabin labels (Pin, Selected Lot, Parcel Edges)
+      markersRef.current.forEach((m) => m.remove());
+      markersRef.current = [];
+
+      const addLabelMarker = (lng: number, lat: number, text: string, variant: "cream" | "white" = "white", offsetY = 0) => {
+        const el = document.createElement("div");
+        el.style.pointerEvents = "none";
+        el.className =
+          variant === "cream"
+            ? "px-2.5 py-0.5 rounded-full bg-[#FFF6BC] border-[1.5px] border-[#0D2542] text-[#0D2542] text-[11px] font-extrabold shadow-xs whitespace-nowrap"
+            : "px-1.5 py-0.5 rounded-md bg-white/95 border border-[#0D2542] text-[#0D2542] text-[10.5px] font-mono font-bold tabular-data whitespace-nowrap";
+        el.textContent = text;
+        const marker = new maplibregl.Marker({ element: el, offset: [0, offsetY] }).setLngLat([lng, lat]).addTo(map);
+        markersRef.current.push(marker);
+      };
+
+      if (pinInfo && !selectedFootprint) {
+        addLabelMarker(pinInfo.lng, pinInfo.lat, pinInfo.label, "cream", -24);
       }
-
       if (selectedFootprint) {
-        layers.push(
-          new ScatterplotLayer({
-            id: "selected-footprint-corners",
-            data: selectedFootprint.wgs84_ring.slice(0, -1),
-            getPosition: (d) => d,
-            getFillColor: [12, 74, 110, 255],
-            getLineColor: [255, 255, 255, 255],
-            lineWidthMinPixels: 2,
-            stroked: true,
-            getRadius: 4,
-            radiusUnits: "pixels",
-          })
+        addLabelMarker(
+          selectedFootprint.polylabel_wgs84[0],
+          selectedFootprint.polylabel_wgs84[1],
+          `${selectedFootprint.label} · ${selectedFootprint.area_sqm} m²`,
+          "cream",
+          -14
         );
       }
-    }
-
-    // 5. Active Digitized VN-2000 Parcel + Edge Lengths
-    if (showParcelLayer && activeParcel) {
-      layers.push(
-        new PolygonLayer({
-          id: "active-parcel-polygon",
-          data: [activeParcel],
-          getPolygon: (d) => d.geometry.wgs84_ring,
-          getFillColor: [14, 165, 233, 95],
-          getLineColor: [255, 255, 255, 255],
-          lineWidthMinPixels: 3,
-          stroked: true,
-          filled: true,
-        }),
-        new PathLayer({
-          id: "active-parcel-outline-inner",
-          data: [{ path: activeParcel.geometry.wgs84_ring }],
-          getPath: (d) => d.path,
-          getColor: [12, 74, 110, 255],
-          widthMinPixels: 2,
-        }),
-        new TextLayer({
-          id: "active-parcel-edge-labels",
-          data: activeParcel.geometry.edges,
-          getPosition: (d) => d.midpoint_wgs84,
-          getText: (d) => `${d.length_m.toFixed(2)}m`,
-          getSize: 12,
-          getColor: [12, 74, 110, 255],
-          background: true,
-          getBackgroundColor: [255, 255, 255, 240],
-          backgroundPadding: [5, 2],
-          fontFamily: "Be Vietnam Pro, sans-serif",
-          fontWeight: 700,
-        })
-      );
-    }
-
-    // 6. Selected Locality Beacon OR Clicked Point Beacon
-    const pinData = inspectedPoint
-      ? {
-          lng: inspectedPoint.wgs84.lng,
-          lat: inspectedPoint.wgs84.lat,
-          label: inspectedPoint.address.road || `${inspectedPoint.vn2000.x_northing.toFixed(0)}, ${inspectedPoint.vn2000.y_easting.toFixed(0)}`,
+      if (showParcelLayer && activeParcel) {
+        for (const edge of activeParcel.geometry.edges) {
+          addLabelMarker(edge.midpoint_wgs84[0], edge.midpoint_wgs84[1], `${edge.length_m.toFixed(2)}m`, "white", 0);
         }
-      : locatedLocality
-        ? { lng: locatedLocality.lng, lat: locatedLocality.lat, label: locatedLocality.queryLabel }
-        : null;
-
-    if (pinData) {
-      layers.push(
-        new ScatterplotLayer({
-          id: "focus-pin-halo",
-          data: [pinData],
-          getPosition: (d) => [d.lng, d.lat],
-          getFillColor: [14, 165, 233, 75],
-          getLineColor: [12, 74, 110, 255],
-          lineWidthMinPixels: 2.5,
-          stroked: true,
-          getRadius: 14,
-          radiusUnits: "pixels",
-        }),
-        new ScatterplotLayer({
-          id: "focus-pin-core",
-          data: [pinData],
-          getPosition: (d) => [d.lng, d.lat],
-          getFillColor: [12, 74, 110, 255],
-          getLineColor: [255, 255, 255, 255],
-          lineWidthMinPixels: 2,
-          stroked: true,
-          getRadius: 5,
-          radiusUnits: "pixels",
-        }),
-        new TextLayer({
-          id: "focus-pin-label",
-          data: [pinData],
-          getPosition: (d) => [d.lng, d.lat],
-          getText: (d) => d.label,
-          getPixelOffset: [0, -24],
-          getSize: 12,
-          getColor: [12, 74, 110, 255],
-          background: true,
-          getBackgroundColor: [255, 255, 255, 245],
-          backgroundPadding: [6, 3],
-          fontFamily: "Be Vietnam Pro, sans-serif",
-          fontWeight: 700,
-        })
-      );
-    }
-
-    // 7. Interactive Ruler Tool
-    if (measurePoints.length > 0) {
-      if (measureMode === "area" && measurePoints.length >= 3) {
-        layers.push(
-          new PolygonLayer({
-            id: "measure-area-poly",
-            data: [{ ring: [...measurePoints, measurePoints[0]] }],
-            getPolygon: (d) => d.ring,
-            getFillColor: [14, 165, 233, 85],
-            getLineColor: [12, 74, 110, 240],
-            lineWidthMinPixels: 2.5,
-          })
-        );
-      } else if (measurePoints.length >= 2) {
-        layers.push(
-          new PathLayer({
-            id: "measure-line",
-            data: [{ path: measurePoints }],
-            getPath: (d) => d.path,
-            getColor: [245, 158, 11, 255],
-            widthMinPixels: 3,
-          })
-        );
       }
-      layers.push(
-        new ScatterplotLayer({
-          id: "measure-points",
-          data: measurePoints,
-          getPosition: (d) => d,
-          getFillColor: [245, 158, 11, 255],
-          getLineColor: [255, 255, 255, 255],
-          lineWidthMinPixels: 2,
-          stroked: true,
-          getRadius: 5,
-          radiusUnits: "pixels",
-        })
-      );
-    }
+    };
 
-    overlay.setProps({ layers: layers as never });
+    if (map.isStyleLoaded()) updateAllSources();
+    else map.once("load", updateAllSources);
   }, [
     zoningPolygons,
     heatMetrics,
@@ -555,11 +749,8 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     activeParcel,
     measureMode,
     measurePoints,
-    cursor.zoom,
     canSeePlanning,
     canSeeHeat,
-    setSelectedStreet,
-    setSelectedFootprint,
   ]);
 
   const lodLabel =
@@ -572,21 +763,21 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
           : "LOD4 · Từng Thửa (Z18–22)";
 
   return (
-    <div className="relative w-full h-full bg-[#E0F2FE]">
+    <div className="relative w-full h-full bg-[#E7F5FE]">
       <div
         ref={containerRef}
-        className={`w-full h-full ${measureMode !== "none" ? "cursor-crosshair" : "cursor-grab"}`}
+        className="w-full h-full"
         aria-label="Bản đồ địa chính vệ tinh DiaChinhVN Pro"
       />
 
       {/* Ruler HUD */}
       {measureMode !== "none" && (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 rounded-xl bg-white/95 backdrop-blur-md border border-[#0EA5E9] px-4 py-2 shadow-md flex items-center gap-3 text-xs">
-          <span className="font-bold text-[#0C4A6E]">
+        <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20 rounded-full bg-[#FFFBE0] border-[1.5px] border-[#0D2542] px-4 py-1.5 shadow-[0_2px_0_#0D2542] flex items-center gap-3 text-xs">
+          <span className="font-extrabold text-[#0D2542]">
             {measureMode === "distance" ? "Đo khoảng cách:" : "Đo diện tích:"}
           </span>
           {measureStats ? (
-            <span className="tabular-data font-mono font-bold text-[#0284C7]">
+            <span className="tabular-data font-mono font-bold text-[#0D2542]">
               {measureStats.totalDistance >= 1000
                 ? `${(measureStats.totalDistance / 1000).toFixed(3)} km`
                 : `${measureStats.totalDistance.toFixed(2)} m`}
@@ -595,24 +786,24 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
                 : ""}
             </span>
           ) : (
-            <span className="text-[#475569]">Nhấp lên bản đồ để chấm điểm đo</span>
+            <span className="text-[#415D78]">Nhấp lên bản đồ để chấm điểm đo</span>
           )}
         </div>
       )}
 
-      {/* Clean Compact Telemetry Pill (Bottom-Center, non-overlapping) */}
-      <div className="hidden lg:flex absolute bottom-3 left-1/2 -translate-x-1/2 z-20 items-center gap-2.5 px-3 py-1.5 rounded-xl bg-white/92 backdrop-blur-md border border-[#BAE6FD] shadow-xs text-[11px] text-[#0F172A] tabular-data font-mono whitespace-nowrap">
-        <span className="font-sans font-bold text-[#0C4A6E] px-2 py-0.5 rounded-md bg-[#E0F2FE]">{lodLabel}</span>
+      {/* Compact Non-Blocking Bottom Telemetry Pill */}
+      <div className="pointer-events-none hidden lg:flex absolute bottom-3 left-1/2 -translate-x-1/2 z-20 items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/95 backdrop-blur-md border-[1.5px] border-[#0D2542] shadow-[0_2px_0_rgba(13,37,66,0.16)] text-[11px] text-[#0D2542] tabular-data font-mono whitespace-nowrap">
+        <span className="font-sans font-extrabold text-[#0D2542] px-2 py-0.5 rounded-full bg-[#FFF6BC] border border-[#0D2542]/40">
+          {lodLabel}
+        </span>
         <span>
-          <strong className="text-[#475569]">VN-2000 ({selectedProvince.central_meridian_deg}°):</strong> X{" "}
+          <strong className="text-[#415D78]">VN-2000 ({selectedProvince.central_meridian_deg}°):</strong> X{" "}
           {cursor.vn2000X.toFixed(1)} · Y {cursor.vn2000Y.toFixed(1)}
         </span>
-        <span className="text-[#BAE6FD]">|</span>
+        <span className="text-[#B8DCF4]">|</span>
         <span>
-          <strong className="text-[#475569]">WGS-84:</strong> {cursor.lat.toFixed(5)}, {cursor.lng.toFixed(5)}
+          <strong className="text-[#415D78]">WGS-84:</strong> {cursor.lat.toFixed(5)}, {cursor.lng.toFixed(5)}
         </span>
-        <span className="hidden 2xl:inline text-[#BAE6FD]">|</span>
-        <span className="hidden 2xl:inline text-[#475569]">H3: {cursor.h3Index}</span>
       </div>
     </div>
   );
