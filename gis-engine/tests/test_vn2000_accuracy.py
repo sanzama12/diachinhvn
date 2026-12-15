@@ -25,6 +25,13 @@ GIS_ENGINE_ROOT = Path(__file__).resolve().parents[1]
 if str(GIS_ENGINE_ROOT) not in sys.path:
     sys.path.insert(0, str(GIS_ENGINE_ROOT))
 
+from diachinh_gis.enterprise_gis import (
+    classify_vt_position,
+    compute_polylabel,
+    trigram_similarity,
+    validate_parcel_closure,
+    viet_normalize,
+)
 from diachinh_gis.land_use_tt08 import LAND_USE_TT08, get_land_use_info
 from diachinh_gis.ocr_parser import parse_dxf_polygons, parse_geojson_parcels, parse_vn2000_text_table
 from diachinh_gis.overlay import compute_parcel_metrics, compute_zoning_overlay
@@ -273,9 +280,35 @@ def test_spatial_index_and_parsers() -> None:
     assert gj_res["feature_count"] == 1 and gj_res["features"][0]["crs"] == "WGS84"
 
 
+def test_enterprise_gis_algorithms() -> None:
+    # 1. Polylabel on an L-shaped lot (centroid often falls outside, Polylabel stays strictly inside!)
+    l_shape = [(0.0, 0.0), (20.0, 0.0), (20.0, 6.0), (6.0, 6.0), (6.0, 20.0), (0.0, 20.0)]
+    pl = compute_polylabel(l_shape, precision=0.2)
+    assert pl.inscribed_radius >= 2.8, f"Expected positive inscribed radius inside L-shape, got {pl.inscribed_radius}"
+    assert 0.0 < pl.x < 20.0 and 0.0 < pl.y < 20.0
+
+    # 2. Vietnamese Fuzzy Normalization & Trigram
+    assert viet_normalize("Đ. Bạch Đằng, P. Hải Châu") == "duong bach dang phuong hai chau"
+    assert trigram_similarity("Đường Bạch Đằng", "Duong Bach Dang") > 0.95
+
+    # 3. Auto VT1-VT4 classification
+    assert classify_vt_position(8.0, "PRIMARY", 18.0)["tier"] == "VT1"
+    assert classify_vt_position(45.0, "ALLEY", 4.0)["tier"] == "VT2"
+    assert classify_vt_position(45.0, "ALLEY", 2.5)["tier"] == "VT3"
+    assert classify_vt_position(45.0, "ALLEY", 1.6)["tier"] == "VT4"
+
+    # 4. OCR Geometric Closure Validator
+    valid_rect = [(2326370.0, 588400.0), (2326370.0, 588420.0), (2326380.0, 588420.0), (2326380.0, 588400.0)]
+    ok = validate_parcel_closure(valid_rect, printed_area_sqm=200.0, printed_edge_lengths_m=[20.0, 10.0, 20.0, 10.0])
+    assert ok["is_valid"] is True
+    bad = validate_parcel_closure(valid_rect, printed_area_sqm=250.0, printed_edge_lengths_m=[25.0, 10.0, 20.0, 10.0])
+    assert bad["is_valid"] is False and 1 in bad["flagged_vertices"]
+
+
 if __name__ == "__main__":
     test_vn2000_roundtrip_and_helmert_accuracy()
     test_34_provinces_and_tt08_integrity()
     test_spatial_overlay_exact_area()
     test_spatial_index_and_parsers()
-    print("\n=== ALL GIS ENGINE ACCURACY & SPATIAL TESTS PASSED ===")
+    test_enterprise_gis_algorithms()
+    print("\n=== ALL GIS ENGINE ACCURACY & ENTERPRISE ALGORITHMS TESTS PASSED ===")

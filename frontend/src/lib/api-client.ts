@@ -19,8 +19,10 @@ import type {
   DistrictWardsResponse,
   FeatureFlags,
   HeatIndexMetricRecord,
+  InspectedPointResult,
   LegalPrescreenResult,
   LocatedLocalityResult,
+  MicroExploreResponse,
   ParcelVertexVN2000,
   ProvinceDivisionsResponse,
   ProvinceRecord,
@@ -1070,5 +1072,30 @@ export const diachinhApi = {
     return apiFetch<LocatedLocalityResult>(
       `/provinces/${encodeURIComponent(provinceCode)}/locate?q=${encodeURIComponent(q)}`
     );
+  },
+
+  async microExploreArea(params: {
+    lat: number;
+    lng: number;
+    provinceCode: string;
+    radiusM?: number;
+    includeFootprints?: boolean;
+    zoom?: number;
+  }): Promise<MicroExploreResponse> {
+    const qs = new URLSearchParams({
+      lat: String(params.lat),
+      lng: String(params.lng),
+      province_code: params.provinceCode,
+      radius_m: String(params.radiusM ?? 450),
+      include_footprints: String(params.includeFootprints ?? true),
+      zoom: String(params.zoom ?? 16),
+    });
+    return apiFetch<MicroExploreResponse>(`/gis/micro-explore?${qs.toString()}`);
+  },
+
+  async inspectPoint(lat: number, lng: number, provinceCode?: string): Promise<InspectedPointResult> {
+    const qs = new URLSearchParams({ lat: String(lat), lng: String(lng) });
+    if (provinceCode) qs.set("province_code", provinceCode);
+    return apiFetch<InspectedPointResult>(`/gis/inspect-point?${qs.toString()}`);
   },
 };

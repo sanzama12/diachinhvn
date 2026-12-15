@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Camera,
@@ -77,7 +77,14 @@ const GEODETIC_BENCHMARK_PRESETS = [
 
 export function ParcelDigitizerView() {
   const hasPermission = useAuthStore((s) => s.hasPermission);
-  const { selectedProvinceCode, selectProvince, setActiveParcel, setActiveTab } = useMapStore();
+  const {
+    selectedProvinceCode,
+    selectProvince,
+    setActiveParcel,
+    setActiveTab,
+    digitizerPrefillVertices,
+    clearDigitizerPrefill,
+  } = useMapStore();
 
   const [provinceCode, setProvinceCode] = useState(selectedProvinceCode);
   const province = getProvinceByCode(provinceCode);
@@ -109,6 +116,25 @@ export function ParcelDigitizerView() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<AnalyzedParcelResult | null>(null);
+
+  // Auto-populate when user clicks "Đưa tọa độ này sang Công cụ Định vị VN-2000" from any lot footprint on the map!
+  useEffect(() => {
+    if (digitizerPrefillVertices && digitizerPrefillVertices.length >= 3) {
+      const nextProv = getProvinceByCode(selectedProvinceCode);
+      setProvinceCode(selectedProvinceCode);
+      setMeridianOverride(String(nextProv.central_meridian_deg));
+      setRows(
+        digitizerPrefillVertices.map((v) => ({
+          x_northing: v.x_northing.toFixed(2),
+          y_easting: v.y_easting.toFixed(2),
+        }))
+      );
+      setWarnings([
+        `Đã nạp ${digitizerPrefillVertices.length} đỉnh tọa độ VN-2000 từ lô/công trình chọn trực tiếp trên bản đồ vệ tinh!`,
+      ]);
+      clearDigitizerPrefill();
+    }
+  }, [digitizerPrefillVertices, selectedProvinceCode, clearDigitizerPrefill]);
 
   if (!hasPermission("perm_parcel_vn2000")) {
     return (

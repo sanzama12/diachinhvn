@@ -7,8 +7,13 @@ import type {
   AnalyzedParcelResult,
   BasemapMode,
   CustomOverlayLayer,
+  InspectedPointResult,
   LandUseCodeSpec,
   LocatedLocalityResult,
+  MicroExploreResponse,
+  MicroFootprintItem,
+  MicroStreetItem,
+  ParcelVertexVN2000,
   ProvinceRecord,
   WorkspaceTab,
 } from "@/types/domain";
@@ -24,10 +29,14 @@ export interface CursorTelemetry {
 }
 
 export type MeasureMode = "none" | "distance" | "area";
+export type InspectorTab = "explore" | "detail" | "planning";
 
 interface MapWorkspaceState {
   activeTab: WorkspaceTab;
   setActiveTab: (tab: WorkspaceTab) => void;
+
+  inspectorTab: InspectorTab;
+  setInspectorTab: (tab: InspectorTab) => void;
 
   selectedProvinceCode: string;
   selectedProvince: ProvinceRecord;
@@ -42,12 +51,38 @@ interface MapWorkspaceState {
   locatedLocality: (LocatedLocalityResult & { queryLabel: string }) | null;
   setLocatedLocality: (loc: (LocatedLocalityResult & { queryLabel: string }) | null) => void;
 
+  // Enterprise Micro-Explorer (Live Streets, Alleys & Building/Lot Footprints)
+  microExplore: MicroExploreResponse | null;
+  setMicroExplore: (data: MicroExploreResponse | null) => void;
+  isScanningMicro: boolean;
+  setIsScanningMicro: (v: boolean) => void;
+  showMicroStreets: boolean;
+  setShowMicroStreets: (v: boolean) => void;
+  showMicroFootprints: boolean;
+  setShowMicroFootprints: (v: boolean) => void;
+
+  selectedStreet: MicroStreetItem | null;
+  setSelectedStreet: (st: MicroStreetItem | null) => void;
+
+  selectedFootprint: MicroFootprintItem | null;
+  setSelectedFootprint: (fp: MicroFootprintItem | null) => void;
+
+  inspectedPoint: InspectedPointResult | null;
+  setInspectedPoint: (pt: InspectedPointResult | null) => void;
+  isInspectingPoint: boolean;
+  setIsInspectingPoint: (v: boolean) => void;
+
+  // Send footprint vertices directly to VN-2000 Digitizer
+  digitizerPrefillVertices: ParcelVertexVN2000[] | null;
+  sendFootprintToDigitizer: (fp: MicroFootprintItem) => void;
+  clearDigitizerPrefill: () => void;
+
   basemapMode: BasemapMode;
   setBasemapMode: (mode: BasemapMode) => void;
 
   showPlanningLayer: boolean;
   setShowPlanningLayer: (v: boolean) => void;
-  planningOpacity: number; // 0..100
+  planningOpacity: number;
   setPlanningOpacity: (v: number) => void;
 
   showParcelLayer: boolean;
@@ -76,6 +111,9 @@ interface MapWorkspaceState {
   addMeasurePoint: (pt: [number, number]) => void;
   clearMeasurePoints: () => void;
 
+  mapCenter: { lat: number; lng: number; zoom: number };
+  setMapCenter: (c: { lat: number; lng: number; zoom: number }) => void;
+
   flyToTarget: { lng: number; lat: number; zoom: number; nonce: number } | null;
   triggerFlyTo: (lng: number, lat: number, zoom: number) => void;
 
@@ -89,6 +127,9 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
   activeTab: "map",
   setActiveTab: (activeTab) => set({ activeTab }),
 
+  inspectorTab: "explore",
+  setInspectorTab: (inspectorTab) => set({ inspectorTab, inspectorOpen: true }),
+
   selectedProvinceCode: defaultProvince.province_code,
   selectedProvince: defaultProvince,
   selectProvince: (code) => {
@@ -99,6 +140,11 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
       selectedDistrict: null,
       selectedWardName: null,
       locatedLocality: null,
+      microExplore: null,
+      selectedStreet: null,
+      selectedFootprint: null,
+      inspectedPoint: null,
+      mapCenter: { lat: prov.centroid_lat, lng: prov.centroid_lng, zoom: 12 },
       flyToTarget: { lng: prov.centroid_lng, lat: prov.centroid_lat, zoom: 12, nonce: Date.now() },
     });
   },
@@ -113,7 +159,10 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
   setLocatedLocality: (locatedLocality) =>
     set((state) => ({
       locatedLocality,
-      inspectorOpen: locatedLocality ? true : state.inspectorOpen,
+      inspectorOpen: true,
+      mapCenter: locatedLocality
+        ? { lat: locatedLocality.lat, lng: locatedLocality.lng, zoom: locatedLocality.recommended_zoom }
+        : state.mapCenter,
       flyToTarget: locatedLocality
         ? {
             lng: locatedLocality.lng,
@@ -123,6 +172,66 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
           }
         : state.flyToTarget,
     })),
+
+  microExplore: null,
+  setMicroExplore: (microExplore) => set({ microExplore }),
+  isScanningMicro: false,
+  setIsScanningMicro: (isScanningMicro) => set({ isScanningMicro }),
+  showMicroStreets: true,
+  setShowMicroStreets: (showMicroStreets) => set({ showMicroStreets }),
+  showMicroFootprints: true,
+  setShowMicroFootprints: (showMicroFootprints) => set({ showMicroFootprints }),
+
+  selectedStreet: null,
+  setSelectedStreet: (selectedStreet) =>
+    set((state) => ({
+      selectedStreet,
+      selectedFootprint: null,
+      inspectorTab: selectedStreet ? "detail" : state.inspectorTab,
+      inspectorOpen: selectedStreet ? true : state.inspectorOpen,
+      flyToTarget: selectedStreet
+        ? {
+            lng: selectedStreet.center_lng,
+            lat: selectedStreet.center_lat,
+            zoom: 17,
+            nonce: Date.now(),
+          }
+        : state.flyToTarget,
+    })),
+
+  selectedFootprint: null,
+  setSelectedFootprint: (selectedFootprint) =>
+    set((state) => ({
+      selectedFootprint,
+      inspectorTab: selectedFootprint ? "detail" : state.inspectorTab,
+      inspectorOpen: selectedFootprint ? true : state.inspectorOpen,
+      flyToTarget: selectedFootprint
+        ? {
+            lng: selectedFootprint.polylabel_wgs84[0],
+            lat: selectedFootprint.polylabel_wgs84[1],
+            zoom: 19,
+            nonce: Date.now(),
+          }
+        : state.flyToTarget,
+    })),
+
+  inspectedPoint: null,
+  setInspectedPoint: (inspectedPoint) =>
+    set((state) => ({
+      inspectedPoint,
+      inspectorTab: inspectedPoint ? "detail" : state.inspectorTab,
+      inspectorOpen: inspectedPoint ? true : state.inspectorOpen,
+    })),
+  isInspectingPoint: false,
+  setIsInspectingPoint: (isInspectingPoint) => set({ isInspectingPoint }),
+
+  digitizerPrefillVertices: null,
+  sendFootprintToDigitizer: (fp) =>
+    set({
+      digitizerPrefillVertices: fp.vn2000_vertices,
+      activeTab: "digitizer",
+    }),
+  clearDigitizerPrefill: () => set({ digitizerPrefillVertices: null }),
 
   basemapMode: "hybrid",
   setBasemapMode: (basemapMode) => set({ basemapMode }),
@@ -156,6 +265,7 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
   setActiveParcel: (activeParcel) =>
     set((state) => ({
       activeParcel,
+      inspectorTab: activeParcel ? "detail" : state.inspectorTab,
       inspectorOpen: activeParcel ? true : state.inspectorOpen,
       flyToTarget: activeParcel
         ? {
@@ -168,7 +278,7 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
     })),
 
   selectedLandCode: null,
-  setSelectedLandCode: (selectedLandCode) => set({ selectedLandCode, inspectorOpen: true }),
+  setSelectedLandCode: (selectedLandCode) => set({ selectedLandCode, inspectorOpen: true, inspectorTab: "planning" }),
 
   inspectorOpen: true,
   setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
@@ -180,8 +290,15 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
     set((state) => ({ measurePoints: [...state.measurePoints, pt] })),
   clearMeasurePoints: () => set({ measurePoints: [] }),
 
+  mapCenter: { lat: defaultProvince.centroid_lat, lng: defaultProvince.centroid_lng, zoom: 12 },
+  setMapCenter: (mapCenter) => set({ mapCenter }),
+
   flyToTarget: null,
-  triggerFlyTo: (lng, lat, zoom) => set({ flyToTarget: { lng, lat, zoom, nonce: Date.now() } }),
+  triggerFlyTo: (lng, lat, zoom) =>
+    set({
+      mapCenter: { lat, lng, zoom },
+      flyToTarget: { lng, lat, zoom, nonce: Date.now() },
+    }),
 
   cursor: {
     lat: defaultProvince.centroid_lat,

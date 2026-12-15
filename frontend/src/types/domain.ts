@@ -326,3 +326,109 @@ export interface LocatedLocalityResult {
   };
   source: string;
 }
+
+export interface MatchedStatePriceSummary {
+  price_id: string;
+  street_name: string;
+  segment: string;
+  land_code: string;
+  vt1_vnd_sqm: number;
+  vt2_vnd_sqm: number | null;
+  vt3_vnd_sqm: number | null;
+  vt4_vnd_sqm: number | null;
+  legal_document: string;
+  source_agency: string;
+  effective_date: string;
+  official_url: string;
+}
+
+export interface MicroStreetItem {
+  street_id: string;
+  name: string;
+  road_class: string;
+  road_class_vi: string;
+  estimated_width_m: number;
+  total_length_m: number;
+  distance_from_center_m: number;
+  center_lat: number;
+  center_lng: number;
+  vn2000_center: {
+    x_northing: number;
+    y_easting: number;
+    central_meridian_deg: number;
+  };
+  segments: [number, number][][];
+  matched_state_price: MatchedStatePriceSummary | null;
+}
+
+export interface MicroFootprintItem {
+  footprint_id: string;
+  label: string;
+  area_sqm: number;
+  perimeter_m: number;
+  vertex_count: number;
+  edges_m: number[];
+  polylabel_wgs84: [number, number];
+  inscribed_radius_m: number;
+  min_label_zoom: number;
+  vn2000_center: {
+    x_northing: number;
+    y_easting: number;
+    central_meridian_deg: number;
+  };
+  vn2000_vertices: ParcelVertexVN2000[];
+  wgs84_ring: [number, number][];
+  nearest_street_name: string | null;
+  distance_to_street_m: number | null;
+  auto_vt_position: {
+    tier: string;
+    label_vi: string;
+    estimated_width_m: number | null;
+  };
+  matched_state_price: MatchedStatePriceSummary | null;
+  h3_res10: string;
+  quadkey_l18: string;
+  geometry_source: string;
+}
+
+export interface MicroExploreResponse {
+  province_code: string;
+  province_name: string;
+  central_meridian_deg: number;
+  center: { lat: number; lng: number };
+  radius_m: number;
+  lod_tier: string;
+  streets: MicroStreetItem[];
+  footprints: MicroFootprintItem[];
+  counts: { streets: number; footprints: number };
+  overpass_available: boolean;
+  cache: string;
+  source_notice?: string;
+  message?: string;
+}
+
+export interface InspectedPointResult {
+  province_code: string;
+  province_name: string;
+  official_portal_url: string;
+  wgs84: { lat: number; lng: number };
+  vn2000: {
+    x_northing: number;
+    y_easting: number;
+    central_meridian_deg: number;
+    zone_width_deg: number;
+  };
+  spatial_index: {
+    quadkey_l18: string;
+    h3_res10: string;
+  };
+  address: {
+    house_number: string | null;
+    road: string | null;
+    ward_or_suburb: string | null;
+    district: string | null;
+    display_name: string;
+  };
+  matched_state_price: MatchedStatePriceSummary | null;
+  price_sync_status: "OFFICIAL_SYNCED" | "UNSYNCED";
+}

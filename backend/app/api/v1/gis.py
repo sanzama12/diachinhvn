@@ -26,6 +26,7 @@ from ...schemas.api_models import (
     VN2000TransformRequest,
     WGS84TransformRequest,
 )
+from ...services.micro_explore_service import explore_micro_area, inspect_point_micro
 
 router = APIRouter(prefix="/gis", tags=["GIS Engine & VN-2000"])
 
@@ -311,3 +312,43 @@ def stream_viewport_parcels(
         "data": parcels,
         "meta": {"zoom_tier": tier.tier, "count": len(parcels)},
     }
+
+
+@router.get("/micro-explore")
+async def micro_explore_area(
+    lat: float = Query(..., ge=7.0, le=24.5),
+    lng: float = Query(..., ge=101.5, le=115.0),
+    province_code: str = Query(...),
+    radius_m: int = Query(default=450, ge=150, le=900),
+    include_footprints: bool = Query(default=True),
+    zoom: int = Query(default=16, ge=5, le=22),
+    _user: dict[str, Any] = Depends(require_approved_user),
+) -> dict[str, Any]:
+    """
+    Enterprise Micro-Area Explorer: fetches real named streets, alleys & building/lot footprints
+    with Polylabel, VN-2000 corners, edge dimensions & automated VT1-VT4 matching.
+    """
+    try:
+        data = await explore_micro_area(
+            lat=lat,
+            lng=lng,
+            province_code=province_code,
+            radius_m=radius_m,
+            include_footprints=include_footprints,
+            zoom=zoom,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "PROVINCE_NOT_FOUND", "message": str(exc)})
+    return {"success": True, "data": data}
+
+
+@router.get("/inspect-point")
+async def inspect_clicked_point(
+    lat: float = Query(..., ge=7.0, le=24.5),
+    lng: float = Query(..., ge=101.5, le=115.0),
+    province_code: str | None = Query(default=None),
+    _user: dict[str, Any] = Depends(require_approved_user),
+) -> dict[str, Any]:
+    """Reverse-inspect any clicked point on the satellite map (VN-2000, road, ward, verified price)."""
+    data = await inspect_point_micro(lat=lat, lng=lng, province_code=province_code)
+    return {"success": True, "data": data}
