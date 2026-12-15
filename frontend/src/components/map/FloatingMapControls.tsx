@@ -41,6 +41,8 @@ export function FloatingMapControls() {
     setShowPlanningLayer,
     planningOpacity,
     setPlanningOpacity,
+    showSentinelCover,
+    setShowSentinelCover,
     showMicroStreets,
     setShowMicroStreets,
     showMicroFootprints,
@@ -294,6 +296,19 @@ export function FloatingMapControls() {
                 checked={showMicroFootprints}
                 onChange={(e) => setShowMicroFootprints(e.target.checked)}
                 className="w-4 h-4 accent-[#0EA5E9]"
+              />
+            </label>
+
+            <label className="flex items-center justify-between px-3 py-2 rounded-xl border border-[#E0F2FE] bg-[#F8FCFF] text-xs cursor-pointer">
+              <span className="font-semibold text-[#0C4A6E] inline-flex items-center gap-2">
+                <Satellite className="w-3.5 h-3.5 text-[#059669]" />
+                Phủ đất Vệ tinh 10m (34 tỉnh)
+              </span>
+              <input
+                type="checkbox"
+                checked={showSentinelCover}
+                onChange={(e) => setShowSentinelCover(e.target.checked)}
+                className="w-4 h-4 accent-[#059669]"
               />
             </label>
 

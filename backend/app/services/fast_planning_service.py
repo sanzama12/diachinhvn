@@ -135,6 +135,46 @@ _PLAIN_GUIDE_VI: dict[str, dict[str, str]] = {
         "action_summary": "Không được tự ý san lấp, lấn chiếm hay xây dựng dân sự trái phép.",
         "risk_badge": "HÀNH LANG MẶT NƯỚC",
     },
+    "TSC": {
+        "short_meaning": "BÁO ĐỘNG: Quy hoạch Đất trụ sở cơ quan Nhà nước",
+        "action_summary": "Đất cơ quan hành chính/công sở — thuộc quỹ đất công, không cấp sổ đỏ dân sự hay mua bán.",
+        "risk_badge": "ĐẤT CÔNG / CƠ QUAN",
+    },
+    "DSN": {
+        "short_meaning": "BÁO ĐỘNG: Quy hoạch Đất công trình sự nghiệp công lập",
+        "action_summary": "Thuộc diện công trình sự nghiệp Nhà nước — có nguy cơ thu hồi nếu vướng dự án.",
+        "risk_badge": "ĐẤT CÔNG / THU HỒI",
+    },
+    "DVH": {
+        "short_meaning": "BÁO ĐỘNG: Quy hoạch Đất cơ sở văn hóa công cộng",
+        "action_summary": "Đất công trình văn hóa công cộng — không được chuyển đổi sang đất ở.",
+        "risk_badge": "ĐẤT CÔNG / THU HỒI",
+    },
+    "DTT": {
+        "short_meaning": "BÁO ĐỘNG: Quy hoạch Đất thể dục thể thao công cộng",
+        "action_summary": "Đất sân vận động/thể thao công cộng — không được tách thửa làm đất ở dân dụng.",
+        "risk_badge": "ĐẤT CÔNG / THU HỒI",
+    },
+    "DNL": {
+        "short_meaning": "BÁO ĐỘNG: Quy hoạch Đất công trình năng lượng / Hành lang điện",
+        "action_summary": "Hành lang an toàn lưới điện / trạm biến áp — cấm xây nhà ở kiên cố.",
+        "risk_badge": "HÀNH LANG AN TOÀN",
+    },
+    "TON": {
+        "short_meaning": "Quy hoạch Đất tôn giáo / Tín ngưỡng",
+        "action_summary": "Đất cơ sở tôn giáo — không được phép giao dịch mua bán làm nhà ở cá nhân.",
+        "risk_badge": "KHÔNG Ở DÂN DỤNG",
+    },
+    "NTD": {
+        "short_meaning": "BÁO ĐỘNG: Quy hoạch Đất nghĩa trang / Hỏa táng",
+        "action_summary": "Đất nghĩa trang tập trung — cấm xây dựng nhà ở dân dụng.",
+        "risk_badge": "CẤM XÂY NHÀ Ở",
+    },
+    "SKN": {
+        "short_meaning": "Quy hoạch Đất cụm công nghiệp tập trung",
+        "action_summary": "Đất sản xuất trong cụm công nghiệp — không cấp phép ở dân cư.",
+        "risk_badge": "QUY HOẠCH CCN",
+    },
     "CSD": {
         "short_meaning": "Đất chưa sử dụng (Do UBND cấp xã quản lý)",
         "action_summary": "Chưa xác định mục đích sử dụng ổn định; không tự ý chiếm dụng hay giao dịch không giấy tờ.",

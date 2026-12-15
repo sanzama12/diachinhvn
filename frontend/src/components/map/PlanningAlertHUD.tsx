@@ -49,23 +49,46 @@ export function PlanningAlertHUD() {
 
   if (!fastPlanningResult || alertBannerDismissed) return null;
 
-  const { alert_level, latency_ms, client_rtt_ms, primary_zone, unpublished_alert, province_name, vn2000 } =
-    fastPlanningResult;
+  const {
+    alert_level,
+    latency_ms,
+    client_rtt_ms,
+    primary_zone,
+    unpublished_alert,
+    province_name,
+    vn2000,
+    sources_checked,
+    matched_source_count,
+    total_sources_checked,
+  } = fastPlanningResult;
 
   const isUnpublished = alert_level === "UNPUBLISHED_ALERT";
   const isAcquisition = alert_level === "ACQUISITION_RISK_ALERT";
+  const isMultiSource = alert_level === "MULTI_SOURCE_INFERRED";
 
   const frameBorder = isAcquisition
     ? "border-[#DC2626] bg-[#FEF2F2]/97"
     : isUnpublished
       ? "border-[#D97706] bg-[#FFFBEB]/97"
-      : "border-[#059669] bg-[#ECFDF5]/97";
+      : isMultiSource
+        ? "border-[#0284C7] bg-[#F0F9FF]/97"
+        : "border-[#059669] bg-[#ECFDF5]/97";
 
   const headerStrip = isAcquisition
     ? "bg-[#DC2626] text-white"
     : isUnpublished
       ? "bg-[#B45309] text-[#FFFBEB]"
-      : "bg-[#059669] text-white";
+      : isMultiSource
+        ? "bg-[#0D2542] text-[#FFF6BC]"
+        : "bg-[#059669] text-white";
+
+  const headlineLabel = isAcquisition
+    ? "BÁO ĐỘNG ĐỎ · ĐẤT CÔNG / QUY HOẠCH THU HỒI"
+    : isUnpublished
+      ? "BÁO ĐỘNG · CHƯA CÓ DỮ LIỆU QUY HOẠCH CÔNG KHAI"
+      : isMultiSource
+        ? `TRA ĐA NGUỒN (${matched_source_count ?? 0}/${total_sources_checked ?? 5} NGUỒN KHỚP) · CHƯA CÓ QĐ TỈNH`
+        : "QUY HOẠCH CHÍNH THỨC NHÀ NƯỚC (TT 08/2024)";
 
   return (
     <div
@@ -83,13 +106,7 @@ export function PlanningAlertHUD() {
           ) : (
             <ShieldCheck className="w-4 h-4 shrink-0" />
           )}
-          <span className="text-[11px] font-extrabold tracking-wide uppercase truncate">
-            {isAcquisition
-              ? "BÁO ĐỘNG ĐỎ · ĐẤT CÔNG / QUY HOẠCH THU HỒI"
-              : isUnpublished
-                ? "BÁO ĐỘNG · QUY HOẠCH CHƯA CÔNG KHAI / NGOÀI DỮ LIỆU NHÀ NƯỚC"
-                : "QUY HOẠCH CÔNG KHAI CHÍNH THỨC (TT 08/2024)"}
-          </span>
+          <span className="text-[11px] font-extrabold tracking-wide uppercase truncate">{headlineLabel}</span>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -165,6 +182,42 @@ export function PlanningAlertHUD() {
                 vực chưa số hóa công khai, đang điều chỉnh hoặc thuộc diện hạn chế.
               </p>
             </div>
+          </div>
+        )}
+
+        {/* Live Multi-Source Chips Row */}
+        {sources_checked && sources_checked.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+            {sources_checked.map((src) => {
+              const ok = src.status === "MATCHED";
+              const shortTitle =
+                src.source_id === "official_db_ram"
+                  ? "Kho QĐ"
+                  : src.source_id === "hcm_stnmt_geoserver"
+                    ? "Sở TN&MT"
+                    : src.source_id === "osm_vector_landuse"
+                      ? "OSM Vector"
+                      : src.source_id === "nominatim_reverse_z18"
+                        ? "Đô thị/Xã"
+                        : "Sentinel-2 10m";
+              return (
+                <span
+                  key={src.source_id}
+                  title={`${src.source_name}: ${src.label_vi} (${src.latency_ms}ms)`}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold border ${
+                    ok
+                      ? src.tier === "OFFICIAL_STATE_PUBLISHED"
+                        ? "bg-emerald-100 text-[#047857] border-emerald-400"
+                        : "bg-white text-[#0D2542] border-[#6CB7EC]"
+                      : "bg-white/60 text-[#64748B] border-slate-200"
+                  }`}
+                >
+                  <span>{ok ? "✓" : "○"}</span>
+                  <span>{shortTitle}</span>
+                  {ok && src.land_code && <span className="font-mono font-black">({src.land_code})</span>}
+                </span>
+              );
+            })}
           </div>
         )}
 

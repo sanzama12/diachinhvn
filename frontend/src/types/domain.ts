@@ -515,7 +515,32 @@ export interface InspectedPointResult {
   price_sync_status: "OFFICIAL_SYNCED" | "UNSYNCED";
 }
 
-export type PlanningAlertLevel = "OFFICIAL_VERIFIED" | "ACQUISITION_RISK_ALERT" | "UNPUBLISHED_ALERT";
+export type PlanningAlertLevel =
+  | "OFFICIAL_VERIFIED"
+  | "ACQUISITION_RISK_ALERT"
+  | "MULTI_SOURCE_INFERRED"
+  | "UNPUBLISHED_ALERT";
+
+export interface PlanningSourceCheck {
+  source_id: string;
+  source_name: string;
+  tier: string;
+  status: "MATCHED" | "PARTIAL" | "NO_COVERAGE" | "OUT_OF_COVERAGE" | "UNAVAILABLE";
+  latency_ms: number;
+  land_code: string | null;
+  label_vi: string;
+  detail_vi: string;
+  official_url: string;
+}
+
+export interface SurroundingZoneItem {
+  zone_id: string;
+  land_code: string;
+  zone_name: string;
+  hex_color: string;
+  is_public_acquisition: boolean;
+  geometry: GeoJSON.Polygon | GeoJSON.MultiPolygon | null;
+}
 
 export interface DecodedLandUseDetail extends LandUseCodeSpec {
   short_meaning: string;
@@ -543,6 +568,7 @@ export interface FastPlanningZoneDetail extends SourceProvenance {
 
 export interface FastPlanningLookupResult {
   lookup_mode: string;
+  cache?: string;
   latency_ms: number;
   client_rtt_ms?: number;
   index_version?: number;
@@ -568,6 +594,11 @@ export interface FastPlanningLookupResult {
     land_use: DecodedLandUseDetail;
     legal_document: string;
   }>;
+  matched_geojson?: GeoJSON.Polygon | GeoJSON.MultiPolygon | null;
+  surrounding_zones?: SurroundingZoneItem[];
+  sources_checked?: PlanningSourceCheck[];
+  matched_source_count?: number;
+  total_sources_checked?: number;
   unpublished_alert: UnpublishedPlanningAlert | null;
   official_portal_url: string;
   national_portal_url: string;

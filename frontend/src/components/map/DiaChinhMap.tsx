@@ -99,6 +99,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     isHdEnhanced,
     showPlanningLayer,
     planningOpacity,
+    showSentinelCover,
     showParcelLayer,
     showMicroStreets,
     showMicroFootprints,
@@ -112,6 +113,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     inspectedPoint,
     setInspectedPoint,
     setIsInspectingPoint,
+    fastPlanningResult,
     setFastPlanningResult,
     setIsCheckingPlanning,
     activeParcel,
@@ -202,7 +204,18 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             maxzoom: 15,
           },
           "zoning-src": { type: "geojson", data: EMPTY_FC },
+          "multi-zoning-src": { type: "geojson", data: EMPTY_FC },
+          "matched-zone-src": { type: "geojson", data: EMPTY_FC },
           "admin-boundary-src": { type: "geojson", data: EMPTY_FC },
+          "sentinel-landcover-src": {
+            type: "raster",
+            tiles: [
+              "https://ic.imagery1.arcgis.com/arcgis/rest/services/Sentinel2_10m_LandCover/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&f=image",
+            ],
+            tileSize: 256,
+            maxzoom: 17,
+            attribution: "© Esri / Microsoft Sentinel-2 10m Land Cover",
+          },
           "heat-src": { type: "geojson", data: EMPTY_FC },
           "streets-src": { type: "geojson", data: EMPTY_FC },
           "selected-street-src": { type: "geojson", data: EMPTY_FC },
@@ -242,6 +255,14 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
               "hillshade-exaggeration": 0.35,
             },
           },
+          // Nationwide 34-Province Esri Sentinel-2 10m Land Cover Overlay (toggleable)
+          {
+            id: "sentinel-landcover-layer",
+            type: "raster",
+            source: "sentinel-landcover-src",
+            layout: { visibility: "none" },
+            paint: { "raster-opacity": 0.55 },
+          },
           // Official Zoning Polygons
           {
             id: "zoning-fill",
@@ -257,6 +278,38 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             type: "line",
             source: "zoning-src",
             paint: { "line-color": "#0D2542", "line-width": 1.3, "line-opacity": 0.8 },
+          },
+          // Live Multi-Source Surrounding Vector Land-Use Zones (TT 08/2024 colors across all 34 provinces!)
+          {
+            id: "multi-zoning-fill",
+            type: "fill",
+            source: "multi-zoning-src",
+            paint: {
+              "fill-color": ["coalesce", ["get", "hex_color"], "#6CB7EC"],
+              "fill-opacity": 0.34,
+            },
+          },
+          {
+            id: "multi-zoning-line",
+            type: "line",
+            source: "multi-zoning-src",
+            paint: { "line-color": "#0D2542", "line-width": 1.0, "line-opacity": 0.55 },
+          },
+          // Highlighted Active Matched Planning Zone (Official HCM STNMT GeoServer MultiPolygon or Enclosing OSM Zone!)
+          {
+            id: "matched-zone-fill",
+            type: "fill",
+            source: "matched-zone-src",
+            paint: {
+              "fill-color": ["coalesce", ["get", "hex_color"], "#FFA0FF"],
+              "fill-opacity": 0.52,
+            },
+          },
+          {
+            id: "matched-zone-line",
+            type: "line",
+            source: "matched-zone-src",
+            paint: { "line-color": "#0D2542", "line-width": 2.6, "line-opacity": 0.95 },
           },
           // Official 2025/2026 Administrative Boundary Polygon (34 Provinces & 3,321 Wards)
           {
@@ -781,9 +834,21 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         if (src) src.setData(fc);
       };
 
+      if (map.getLayer("sentinel-landcover-layer")) {
+        map.setLayoutProperty("sentinel-landcover-layer", "visibility", showSentinelCover ? "visible" : "none");
+        map.setPaintProperty("sentinel-landcover-layer", "raster-opacity", (planningOpacity / 100) * 0.85);
+      }
+
       if (map.getLayer("zoning-fill")) {
         map.setPaintProperty("zoning-fill", "fill-opacity", (planningOpacity / 100) * 0.72);
       }
+      if (map.getLayer("multi-zoning-fill")) {
+        map.setPaintProperty("multi-zoning-fill", "fill-opacity", (planningOpacity / 100) * 0.52);
+      }
+      if (map.getLayer("matched-zone-fill")) {
+        map.setPaintProperty("matched-zone-fill", "fill-opacity", (planningOpacity / 100) * 0.78);
+      }
+
       setGeo(
         "zoning-src",
         canSeePlanning && showPlanningLayer && zoningPolygons.length > 0
@@ -794,6 +859,44 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
                 properties: { zoning_id: z.zoning_id, hex_color: z.hex_color, land_code: z.land_code },
                 geometry: { type: "Polygon", coordinates: [z.wgs84_ring] },
               })),
+            }
+          : EMPTY_FC
+      );
+
+      // Render live multi-source surrounding TT 08/2024 land-use polygons
+      const surroundingList = fastPlanningResult?.surrounding_zones || [];
+      setGeo(
+        "multi-zoning-src",
+        canSeePlanning && showPlanningLayer && surroundingList.length > 0
+          ? {
+              type: "FeatureCollection",
+              features: surroundingList
+                .filter((sz) => sz.geometry)
+                .map((sz) => ({
+                  type: "Feature",
+                  properties: { zone_id: sz.zone_id, hex_color: sz.hex_color, land_code: sz.land_code },
+                  geometry: sz.geometry as GeoJSON.Geometry,
+                })),
+            }
+          : EMPTY_FC
+      );
+
+      // Render exact matched official GeoServer MultiPolygon or enclosing OSM land-use polygon!
+      setGeo(
+        "matched-zone-src",
+        canSeePlanning && showPlanningLayer && fastPlanningResult?.matched_geojson
+          ? {
+              type: "FeatureCollection",
+              features: [
+                {
+                  type: "Feature",
+                  properties: {
+                    hex_color: fastPlanningResult.primary_zone?.land_use.hex_color || "#FFA0FF",
+                    land_code: fastPlanningResult.primary_zone?.land_use.land_code || "ODT",
+                  },
+                  geometry: fastPlanningResult.matched_geojson as GeoJSON.Geometry,
+                },
+              ],
             }
           : EMPTY_FC
       );
@@ -1030,6 +1133,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     else map.once("load", updateAllSources);
   }, [
     zoningPolygons,
+    fastPlanningResult,
     activeBoundaryGeoJson,
     heatMetrics,
     microExplore,
@@ -1039,6 +1143,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     locatedLocality,
     showPlanningLayer,
     planningOpacity,
+    showSentinelCover,
     showParcelLayer,
     showMicroStreets,
     showMicroFootprints,

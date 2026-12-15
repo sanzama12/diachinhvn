@@ -133,6 +133,46 @@ LAND_USE_TT08: dict[str, LandUseCodeSpec] = {
             "Đất sông, kênh, rạch, hồ chuyên dùng. Không được san lấp hay xây dựng trái phép.",
         ),
         LandUseCodeSpec(
+            "TSC", "Đất xây dựng trụ sở cơ quan", "Đất phi nông nghiệp (Công cộng)", 50, (255, 170, 160), "#FFAAA0",
+            False, False, True,
+            "Đất trụ sở cơ quan Nhà nước, tổ chức chính trị - xã hội. Thuộc quỹ đất công, không cấp sổ đỏ hay mua bán dân sự.",
+        ),
+        LandUseCodeSpec(
+            "DSN", "Đất xây dựng công trình sự nghiệp", "Đất phi nông nghiệp (Công cộng)", 51, (255, 165, 155), "#FFA59B",
+            False, False, True,
+            "Đất xây dựng công trình sự nghiệp công lập (văn hóa, y tế, giáo dục, nghiên cứu). Thuộc diện đất công/thu hồi khi triển khai dự án.",
+        ),
+        LandUseCodeSpec(
+            "DVH", "Đất xây dựng cơ sở văn hóa", "Đất phi nông nghiệp (Công cộng)", 64, (255, 160, 170), "#FFA0AA",
+            False, False, True,
+            "Đất nhà văn hóa, bảo tàng, thư viện, công trình văn hóa công cộng — không chuyển sang đất ở.",
+        ),
+        LandUseCodeSpec(
+            "DTT", "Đất xây dựng cơ sở thể dục thể thao", "Đất phi nông nghiệp (Công cộng)", 68, (208, 255, 160), "#D0FFA0",
+            False, False, True,
+            "Đất sân vận động, trung tâm thể thao công cộng — thuộc diện công trình công cộng, hạn chế xây nhà dân.",
+        ),
+        LandUseCodeSpec(
+            "DNL", "Đất công trình năng lượng, chiếu sáng", "Đất phi nông nghiệp (Hạ tầng)", 61, (255, 170, 50), "#FFAA32",
+            False, False, True,
+            "Đất trạm biến áp, hành lang lưới điện, công trình năng lượng — hành lang an toàn cấm xây nhà ở.",
+        ),
+        LandUseCodeSpec(
+            "TON", "Đất tôn giáo", "Đất phi nông nghiệp", 73, (255, 170, 255), "#FFAAFF",
+            False, False, False,
+            "Đất chùa, nhà thờ, cơ sở tôn giáo hợp pháp — không chuyển nhượng làm nhà ở tư nhân.",
+        ),
+        LandUseCodeSpec(
+            "NTD", "Đất nghĩa trang, nhà tang lễ, hỏa táng", "Đất phi nông nghiệp", 75, (210, 210, 210), "#D2D2D2",
+            False, False, True,
+            "Đất nghĩa trang tập trung, không được phép xây dựng nhà ở dân dụng.",
+        ),
+        LandUseCodeSpec(
+            "SKN", "Đất cụm công nghiệp", "Đất phi nông nghiệp", 55, (250, 170, 160), "#FAAAA0",
+            True, False, False,
+            "Đất quy hoạch cụm công nghiệp tập trung cấp huyện/xã — chỉ phục vụ sản xuất, không tách thửa ở dân cư.",
+        ),
+        LandUseCodeSpec(
             "CSD", "Đất chưa sử dụng", "Đất chưa sử dụng", 85, (230, 230, 230), "#E6E6E6",
             False, False, False,
             "Đất chưa xác định mục đích sử dụng do UBND cấp xã quản lý.",
@@ -141,9 +181,51 @@ LAND_USE_TT08: dict[str, LandUseCodeSpec] = {
 }
 
 
+_LEGACY_CODE_ALIASES: dict[str, str] = {
+    "BHK": "HNK",
+    "NHK": "HNK",
+    "CHN": "HNK",
+    "LUK": "LUC",
+    "LUN": "LUC",
+    "LUA": "LUC",
+    "SKT": "SKC",
+    "SKS": "SKC",
+    "DKC": "DKV",
+    "CX": "DKV",
+    "CXT": "DKV",
+    "DTS": "TSC",
+    "CTS": "TSC",
+    "TIN": "TON",
+    "NKH": "CLN",
+    "NNP": "CLN",
+    "DDL": "TMD",
+    "TMDV": "TMD",
+    "DV": "TMD",
+    "OTD": "ODT",
+    "DATO": "ODT",
+}
+
+
 def get_land_use_info(land_code: str) -> LandUseCodeSpec | None:
-    """Lookup Thông tư 08/2024 land-use metadata (also maps legacy BHK -> HNK)."""
-    normalized = land_code.strip().upper()
-    if normalized in ("BHK", "NHK"):
-        normalized = "HNK"
-    return LAND_USE_TT08.get(normalized)
+    """Lookup Thông tư 08/2024 land-use metadata (auto-maps legacy/composite codes like BHK, LUK, ODT+DGT)."""
+    raw = land_code.strip().upper()
+    if not raw:
+        return None
+    if raw in LAND_USE_TT08:
+        return LAND_USE_TT08[raw]
+    if raw in _LEGACY_CODE_ALIASES:
+        return LAND_USE_TT08.get(_LEGACY_CODE_ALIASES[raw])
+    # Handle composite labels like "ODT+DGT", "ODT/CLN", "ONT - DGT"
+    for sep in ("+", "/", "-", " ", ",", ";"):
+        if sep in raw:
+            parts = [p.strip() for p in raw.split(sep) if p.strip()]
+            # Prioritize acquisition risk code if present in a composite planning code
+            for p in parts:
+                spec = get_land_use_info(p)
+                if spec and spec.is_public_acquisition:
+                    return spec
+            for p in parts:
+                spec = get_land_use_info(p)
+                if spec:
+                    return spec
+    return None

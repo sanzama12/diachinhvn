@@ -163,9 +163,9 @@ def test_zero_hallucination_unsynced_province_and_legal_prescreen() -> None:
 def test_fast_planning_ram_lookup_3_tier_alerts_and_tt08_decoder() -> None:
     admin_headers = {"Authorization": f"Bearer {_login('admin@diachinhvn.vn', 'Admin@2026')['access_token']}"}
 
-    # 1. Unsynced coordinate -> MUST trigger UNPUBLISHED_ALERT in RAM (< 20ms) with Server-Timing header
+    # 1. Local-only unsynced coordinate -> MUST trigger UNPUBLISHED_ALERT in RAM (< 20ms) with Server-Timing header
     unpub = client.get(
-        "/api/v1/gis/planning/fast-lookup?lat=21.0285&lng=105.8542&province_code=VN-HN",
+        "/api/v1/gis/planning/fast-lookup?lat=21.0285&lng=105.8542&province_code=VN-HN&multi_source=false",
         headers=admin_headers,
     )
     assert unpub.status_code == 200, unpub.text
@@ -229,7 +229,7 @@ def test_fast_planning_ram_lookup_3_tier_alerts_and_tt08_decoder() -> None:
 
     # 3. Lookup inside pure ODT -> OFFICIAL_VERIFIED
     odt_hit = client.get(
-        "/api/v1/gis/planning/fast-lookup?lat=21.0220&lng=105.8420&province_code=VN-HN",
+        "/api/v1/gis/planning/fast-lookup?lat=21.0220&lng=105.8420&province_code=VN-HN&multi_source=false",
         headers=admin_headers,
     )
     assert odt_hit.status_code == 200
@@ -239,7 +239,7 @@ def test_fast_planning_ram_lookup_3_tier_alerts_and_tt08_decoder() -> None:
 
     # 4. Lookup inside ODT + DGT overlap -> DGT prioritized -> ACQUISITION_RISK_ALERT!
     dgt_hit = client.get(
-        "/api/v1/gis/planning/fast-lookup?lat=21.0250&lng=105.8450&province_code=VN-HN",
+        "/api/v1/gis/planning/fast-lookup?lat=21.0250&lng=105.8450&province_code=VN-HN&multi_source=false",
         headers=admin_headers,
     )
     assert dgt_hit.status_code == 200
@@ -281,9 +281,17 @@ def test_fast_planning_ram_lookup_3_tier_alerts_and_tt08_decoder() -> None:
     assert decoded_cqp.json()["data"]["is_public_acquisition"] is True
     assert "Quốc phòng" in decoded_cqp.json()["data"]["short_meaning"]
 
+    decoded_tsc = client.get("/api/v1/gis/planning/decode/TSC", headers=admin_headers)
+    assert decoded_tsc.status_code == 200
+    assert decoded_tsc.json()["data"]["is_public_acquisition"] is True
+
+    decoded_comp = client.get("/api/v1/gis/planning/decode/ODT+DGT", headers=admin_headers)
+    assert decoded_comp.status_code == 200
+    assert decoded_comp.json()["data"]["land_code"] == "DGT"
+
     legend = client.get("/api/v1/gis/planning/legend", headers=admin_headers)
     assert legend.status_code == 200
-    assert len(legend.json()["data"]) == 21
+    assert len(legend.json()["data"]) >= 29
 
 
 def test_location_history_save_pin_dedup_and_delete() -> None:

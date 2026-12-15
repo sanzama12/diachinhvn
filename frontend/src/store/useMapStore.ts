@@ -119,6 +119,9 @@ interface MapWorkspaceState {
   planningOpacity: number;
   setPlanningOpacity: (v: number) => void;
 
+  showSentinelCover: boolean;
+  setShowSentinelCover: (v: boolean) => void;
+
   showParcelLayer: boolean;
   setShowParcelLayer: (v: boolean) => void;
 
@@ -444,6 +447,9 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
   setShowPlanningLayer: (showPlanningLayer) => set({ showPlanningLayer }),
   planningOpacity: 65,
   setPlanningOpacity: (planningOpacity) => set({ planningOpacity }),
+
+  showSentinelCover: false,
+  setShowSentinelCover: (showSentinelCover) => set({ showSentinelCover }),
 
   showParcelLayer: true,
   setShowParcelLayer: (showParcelLayer) => set({ showParcelLayer }),

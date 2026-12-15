@@ -1086,8 +1086,8 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                       <Zap className="w-4 h-4" />
                     )}
                     {isCheckingPlanning
-                      ? "Đang bắn API RAM kiểm tra..."
-                      : "Bắn API soi Quy hoạch tâm bản đồ (<5ms)"}
+                      ? "Đang tra đồng thời 5 nguồn live..."
+                      : "Tra quy hoạch Đa nguồn (5 nguồn live) ⚡"}
                   </button>
                 )}
               </div>
@@ -1101,7 +1101,7 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
               />
             ) : (
               <>
-                {/* Live 3-Tier Planning Lookup Result Card */}
+                {/* Live 4-Tier Multi-Source Planning Lookup Result Card */}
                 {fastPlanningResult && (
                   <div
                     className={`rounded-2xl border-2 p-3.5 space-y-2.5 text-xs ${
@@ -1109,7 +1109,9 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                         ? "border-[#DC2626] bg-[#FEF2F2]"
                         : fastPlanningResult.alert_level === "UNPUBLISHED_ALERT"
                           ? "border-[#D97706] bg-[#FFFBEB]"
-                          : "border-[#059669] bg-[#ECFDF5]"
+                          : fastPlanningResult.alert_level === "MULTI_SOURCE_INFERRED"
+                            ? "border-[#0284C7] bg-[#F0F9FF]"
+                            : "border-[#059669] bg-[#ECFDF5]"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -1119,13 +1121,17 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                             ? "text-[#B91C1C]"
                             : fastPlanningResult.alert_level === "UNPUBLISHED_ALERT"
                               ? "text-[#B45309]"
-                              : "text-[#047857]"
+                              : fastPlanningResult.alert_level === "MULTI_SOURCE_INFERRED"
+                                ? "text-[#0D2542]"
+                                : "text-[#047857]"
                         }`}
                       >
                         {fastPlanningResult.alert_level === "ACQUISITION_RISK_ALERT" ? (
                           <Siren className="w-4 h-4 animate-pulse" />
                         ) : fastPlanningResult.alert_level === "UNPUBLISHED_ALERT" ? (
                           <AlertTriangle className="w-4 h-4 animate-pulse" />
+                        ) : fastPlanningResult.alert_level === "MULTI_SOURCE_INFERRED" ? (
+                          <Zap className="w-4 h-4 text-[#0284C7]" />
                         ) : (
                           <ShieldCheck className="w-4 h-4" />
                         )}
@@ -1133,14 +1139,16 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                           ? "BÁO ĐỘNG ĐẤT CÔNG / THU HỒI"
                           : fastPlanningResult.alert_level === "UNPUBLISHED_ALERT"
                             ? "BÁO ĐỘNG CHƯA CÔNG KHAI"
-                            : "ĐÃ ĐỐI CHIẾU CÔNG KHAI"}
+                            : fastPlanningResult.alert_level === "MULTI_SOURCE_INFERRED"
+                              ? `ĐA NGUỒN (${fastPlanningResult.matched_source_count ?? 0}/${fastPlanningResult.total_sources_checked ?? 5})`
+                              : "QUY HOẠCH CHÍNH THỨC"}
                       </span>
                       <span className="px-2 py-0.5 rounded-full bg-[#0D2542] text-[#FFF6BC] font-mono text-[10px] font-bold tabular-data">
                         ⚡ {fastPlanningResult.latency_ms.toFixed(1)}ms
                       </span>
                     </div>
 
-                    {fastPlanningResult.primary_zone ? (
+                    {fastPlanningResult.primary_zone && (
                       <div className="space-y-2.5">
                         <div className="flex items-start gap-2.5 bg-white rounded-xl border border-[#0D2542]/20 p-2.5">
                           <div
@@ -1191,35 +1199,86 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
 
                         <ProvenanceCard source={fastPlanningResult.primary_zone} />
                       </div>
-                    ) : (
-                      fastPlanningResult.unpublished_alert && (
-                        <div className="space-y-2">
-                          <p className="font-semibold text-[#78350F] leading-relaxed">
-                            {fastPlanningResult.unpublished_alert.summary_vi}
-                          </p>
-                          <ul className="space-y-1 text-[11px] text-[#78350F] list-disc pl-4">
-                            {fastPlanningResult.unpublished_alert.possible_reasons_vi.map((reason, idx) => (
-                              <li key={idx} className="leading-snug">
-                                {reason}
-                              </li>
-                            ))}
-                          </ul>
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {fastPlanningResult.unpublished_alert.recommended_actions.map((act) => (
-                              <a
-                                key={act.url}
-                                href={act.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white hover:bg-[#FFF6BC] border border-[#0D2542] text-[10.5px] font-bold text-[#0D2542]"
-                              >
-                                <ExternalLink className="w-3 h-3 text-[#B45309]" />
-                                {act.label}
-                              </a>
-                            ))}
-                          </div>
+                    )}
+
+                    {/* Multi-Source Live Cross-Verification Table (All 5 Sources!) */}
+                    {fastPlanningResult.sources_checked && fastPlanningResult.sources_checked.length > 0 && (
+                      <div className="rounded-xl bg-white border border-[#0D2542]/20 p-2.5 space-y-2">
+                        <div className="flex items-center justify-between text-[10.5px] font-extrabold text-[#0D2542]">
+                          <span>Đối chiếu trực tiếp {fastPlanningResult.sources_checked.length} nguồn dữ liệu</span>
+                          <span className="text-[#0284C7]">
+                            {fastPlanningResult.matched_source_count ?? 0}/{fastPlanningResult.sources_checked.length} khớp
+                          </span>
                         </div>
-                      )
+                        <div className="space-y-1.5">
+                          {fastPlanningResult.sources_checked.map((src) => {
+                            const matched = src.status === "MATCHED";
+                            return (
+                              <div
+                                key={src.source_id}
+                                className={`rounded-lg border px-2.5 py-1.5 text-[11px] space-y-0.5 ${
+                                  matched
+                                    ? src.tier === "OFFICIAL_STATE_PUBLISHED"
+                                      ? "border-emerald-300 bg-emerald-50/70"
+                                      : "border-[#BAE6FD] bg-[#F8FCFF]"
+                                    : "border-slate-200 bg-slate-50/60 opacity-80"
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-[#0D2542] truncate">{src.source_name}</span>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    {matched && src.land_code ? (
+                                      <span className="px-1.5 py-0.5 rounded bg-[#0D2542] text-[#FFF6BC] font-mono text-[9.5px] font-extrabold">
+                                        {src.land_code}
+                                      </span>
+                                    ) : (
+                                      <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[9.5px] font-semibold">
+                                        {src.status === "OUT_OF_COVERAGE" ? "Ngoài vùng" : "Chưa có"}
+                                      </span>
+                                    )}
+                                    <span className="font-mono text-[9.5px] text-[#64748B] tabular-data">
+                                      {src.latency_ms.toFixed(0)}ms
+                                    </span>
+                                  </div>
+                                </div>
+                                <div className="text-[10.5px] text-[#334155] leading-snug">{src.label_vi}</div>
+                                {src.detail_vi && (
+                                  <div className="text-[10px] text-[#64748B] leading-snug line-clamp-2">
+                                    {src.detail_vi}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Transparent Warning when Provincial Official QĐ Layer isn't open via public API yet */}
+                    {fastPlanningResult.unpublished_alert && (
+                      <div className="rounded-xl border border-amber-300 bg-[#FFFBEB] p-2.5 space-y-1.5">
+                        <div className="text-[10.5px] font-extrabold text-[#B45309] flex items-center gap-1">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                          {fastPlanningResult.unpublished_alert.title_vi}
+                        </div>
+                        <p className="text-[11px] text-[#78350F] leading-snug">
+                          {fastPlanningResult.unpublished_alert.summary_vi}
+                        </p>
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {fastPlanningResult.unpublished_alert.recommended_actions.map((act) => (
+                            <a
+                              key={act.url}
+                              href={act.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white hover:bg-[#FFF6BC] border border-[#0D2542] text-[10px] font-bold text-[#0D2542]"
+                            >
+                              <ExternalLink className="w-3 h-3 text-[#B45309]" />
+                              {act.label}
+                            </a>
+                          ))}
+                        </div>
+                      </div>
                     )}
                   </div>
                 )}

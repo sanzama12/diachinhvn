@@ -33,6 +33,7 @@ from ...services.fast_planning_service import (
     list_decoded_legend,
 )
 from ...services.micro_explore_service import explore_micro_area, inspect_point_micro
+from ...services.multi_source_planning_service import lookup_multi_source_planning
 
 router = APIRouter(prefix="/gis", tags=["GIS Engine & VN-2000"])
 
@@ -366,25 +367,53 @@ async def inspect_clicked_point(
 
 
 @router.get("/planning/fast-lookup")
-def fast_planning_lookup(
+async def fast_planning_lookup(
+    response: Response,
+    lat: float = Query(..., ge=7.0, le=24.5),
+    lng: float = Query(..., ge=101.5, le=115.0),
+    province_code: str | None = Query(default=None),
+    multi_source: bool = Query(
+        default=True,
+        description="Truy vấn đồng thời 5 nguồn (DB QĐ + GeoServer Sở TN&MT + OSM Vector + Nominatim + Sentinel-2 10m)",
+    ),
+    _user: dict[str, Any] = Depends(require_feature_flag("perm_planning_map")),
+) -> dict[str, Any]:
+    """
+    Ultra-fast Multi-Source Planning & Alert Endpoint across all 34 provinces of Vietnam:
+    - `multi_source=true` (default): 5-source parallel aggregator (Admin DB + HCM STNMT GeoServer
+      + OSM Live Vector Landuse + Nominatim Z18 + Esri Sentinel-2 10m AI) with <1ms warm RAM cache!
+    - `multi_source=false`: Local RAM O(1) Grid Index only (<0.1ms).
+    """
+    try:
+        if multi_source:
+            result = await lookup_multi_source_planning(lat=lat, lng=lng, province_code=province_code)
+        else:
+            result = fast_planning_index.lookup_point(lat=lat, lng=lng, province_code=province_code)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "PROVINCE_NOT_FOUND", "message": str(exc)})
+
+    metric_name = "planning-multi" if multi_source else "planning-ram"
+    response.headers["Server-Timing"] = f"{metric_name};dur={result['latency_ms']}"
+    response.headers["Cache-Control"] = "public, s-maxage=60, stale-while-revalidate=300"
+    response.headers["X-Planning-Alert"] = result["alert_level"]
+    return {"success": True, "data": result}
+
+
+@router.get("/planning/multi-source")
+async def multi_source_planning_lookup(
     response: Response,
     lat: float = Query(..., ge=7.0, le=24.5),
     lng: float = Query(..., ge=101.5, le=115.0),
     province_code: str | None = Query(default=None),
     _user: dict[str, Any] = Depends(require_feature_flag("perm_planning_map")),
 ) -> dict[str, Any]:
-    """
-    Ultra-fast (< 3ms RAM O(1) Grid Index) planning & 3-tier alert endpoint.
-    Clearly decodes Thông tư 08/2024 symbols and triggers `UNPUBLISHED_ALERT`
-    whenever the queried coordinate is NOT in official published state planning data.
-    """
+    """Direct alias for 5-source parallel live planning lookup across all 34 provinces."""
     try:
-        result = fast_planning_index.lookup_point(lat=lat, lng=lng, province_code=province_code)
+        result = await lookup_multi_source_planning(lat=lat, lng=lng, province_code=province_code)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail={"code": "PROVINCE_NOT_FOUND", "message": str(exc)})
 
-    response.headers["Server-Timing"] = f"planning-ram;dur={result['latency_ms']}"
-    response.headers["Cache-Control"] = "public, s-maxage=60, stale-while-revalidate=300"
+    response.headers["Server-Timing"] = f"planning-multi;dur={result['latency_ms']}"
     response.headers["X-Planning-Alert"] = result["alert_level"]
     return {"success": True, "data": result}
 
