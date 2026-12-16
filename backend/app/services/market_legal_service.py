@@ -6,10 +6,11 @@ from typing import Any
 
 from diachinh_gis.spatial_index import h3_cell_to_polygon
 
-from ..dtos.market_legal_dto import LegalPrescreenRequest
+from ..dtos.market_legal_dto import DueDiligenceRequest, LegalPrescreenRequest
 from ..models.market_model import HEAT_INDEX_WEIGHTS, classify_heat_band
 from ..repositories import repo
 from ..utils.errors import NotFoundError
+from .due_diligence_service import run_comprehensive_due_diligence
 from .legal_rag_service import evaluate_legal_prescreen
 from .market_listings_service import fetch_area_price_benchmark
 
@@ -117,3 +118,10 @@ class MarketLegalService:
             payload.model_dump(),
             province_reference_prices=ref_prices,
         )
+
+    @staticmethod
+    async def run_due_diligence(payload: DueDiligenceRequest) -> dict[str, Any]:
+        try:
+            return await run_comprehensive_due_diligence(payload.model_dump())
+        except KeyError as exc:
+            raise NotFoundError(str(exc), code="PROVINCE_NOT_FOUND")

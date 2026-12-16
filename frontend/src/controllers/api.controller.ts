@@ -19,6 +19,8 @@ import type {
   DataSourceRecord,
   DecodedLandUseDetail,
   DistrictWardsResponse,
+  DueDiligenceInput,
+  DueDiligenceResult,
   FastPlanningLookupResult,
   FastPlanningRegionSummary,
   FeatureFlags,
@@ -953,6 +955,13 @@ export const diachinhApi = {
           "Kết quả sàng lọc tự động theo Luật Đất đai 2024 & Nghị định 101/2024/NĐ-CP chỉ mang tính tham khảo; cần đối chiếu hồ sơ gốc tại Văn phòng Đăng ký đất đai.",
       };
     }
+  },
+
+  async runDueDiligence(payload: DueDiligenceInput): Promise<DueDiligenceResult> {
+    return apiFetch<DueDiligenceResult>("/legal/due-diligence", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
   },
 
   // --- Admin Portal APIs ---

@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query, Response
 
 from ...controllers.market_legal_controller import MarketLegalController
-from ...dtos.market_legal_dto import LegalPrescreenRequest
+from ...dtos.market_legal_dto import DueDiligenceRequest, LegalPrescreenRequest
 from ...middlewares.auth_middleware import require_feature_flag
 
 router = APIRouter(tags=["State Prices, Heat Index & Legal RAG"])
@@ -54,3 +54,12 @@ def legal_prescreen(
     _user: dict[str, Any] = Depends(require_feature_flag("perm_legal_prescreen")),
 ) -> dict[str, Any]:
     return MarketLegalController.legal_prescreen(payload)
+
+
+@router.post("/legal/due-diligence")
+async def legal_due_diligence_scan(
+    response: Response,
+    payload: DueDiligenceRequest,
+    _user: dict[str, Any] = Depends(require_feature_flag("perm_legal_prescreen")),
+) -> dict[str, Any]:
+    return await MarketLegalController.run_due_diligence(response, payload)

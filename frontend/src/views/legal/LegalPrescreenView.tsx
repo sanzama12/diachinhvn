@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 
 import { DisclaimerBanner, LockedFeatureCard } from "@/views/shared/PrimitivesView";
+import { DueDiligenceScannerView } from "@/views/legal/DueDiligenceScannerView";
 import { diachinhApi } from "@/controllers/api.controller";
 import { formatVnd } from "@/controllers/gis-math.controller";
 import { LAND_USE_TT08 } from "@/models/land-use.model";
@@ -87,6 +88,7 @@ export function LegalPrescreenView() {
   const legalPrefill = useMapStore((s) => s.legalPrefill);
   const clearLegalPrefill = useMapStore((s) => s.clearLegalPrefill);
 
+  const [legalSubMode, setLegalSubMode] = useState<"due_diligence" | "cost_calculator">("due_diligence");
   const [procedureType, setProcedureType] = useState<LegalProcedureType>("CONVERT_TO_RESIDENTIAL");
   const [provinceCode, setProvinceCode] = useState(selectedProvinceCode);
   const [locationLabel, setLocationLabel] = useState<string>("");
@@ -243,6 +245,11 @@ export function LegalPrescreenView() {
   // Consume 1-click prefill sent from Map Inspector (selected lot / street / VN-2000 parcel)
   useEffect(() => {
     if (!legalPrefill || !canLegal) return;
+    if (legalPrefill.initial_mode === "due_diligence") {
+      setLegalSubMode("due_diligence");
+      return;
+    }
+    setLegalSubMode("cost_calculator");
     const nextProc = legalPrefill.procedure_type ?? "CONVERT_TO_RESIDENTIAL";
     const nextProv = legalPrefill.province_code || selectedProvinceCode;
     const nextZone = legalPrefill.zoning_land_code || "UNSYNCED";
@@ -395,36 +402,69 @@ export function LegalPrescreenView() {
           )}
         </div>
 
-        {/* 5-Procedure Interactive Selector Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 mt-4">
-          {PROCEDURES.map((proc) => {
-            const Icon = proc.icon;
-            const active = procedureType === proc.id;
-            return (
-              <button
-                key={proc.id}
-                type="button"
-                onClick={() => handleSelectProcedure(proc.id)}
-                className={`text-left rounded-xl p-2.5 border-[1.5px] transition-all cursor-pointer ${
-                  active
-                    ? "bg-[#0D2542] text-white border-[#0D2542] shadow-[0_3px_0_rgba(13,37,66,0.28)]"
-                    : "bg-white/95 text-[#0D2542] border-[#0D2542]/20 hover:border-[#0284C7] hover:bg-[#F0F9FF]"
-                }`}
-              >
-                <div className="flex items-center gap-1.5">
-                  <Icon className={`w-4 h-4 shrink-0 ${active ? "text-[#FFF6BC]" : "text-[#0284C7]"}`} />
-                  <span className="text-xs font-extrabold truncate">{proc.label}</span>
-                </div>
-                <div className={`text-[10.5px] mt-0.5 truncate ${active ? "text-[#BAE6FD]" : "text-[#475569]"}`}>
-                  {proc.shortDesc}
-                </div>
-              </button>
-            );
-          })}
+        {/* Top-Level Mode Switcher: 5-Pillar Live Dispute/Tax Scanner vs 5-Procedure Cost Calculator */}
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setLegalSubMode("due_diligence")}
+            className={`px-4 py-2.5 rounded-xl border-[1.5px] text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer transition-all ${
+              legalSubMode === "due_diligence"
+                ? "bg-[#0D2542] text-[#FFF6BC] border-[#0D2542] shadow-[0_3px_0_rgba(2,132,199,0.35)]"
+                : "bg-white text-[#0D2542] border-[#0D2542]/25 hover:bg-[#F0F9FF]"
+            }`}
+          >
+            <Siren className="w-4 h-4" />
+            1. Quét Tranh chấp, Thuế má &amp; Bẫy Giá (5 Trụ cột API LIVE)
+          </button>
+          <button
+            type="button"
+            onClick={() => setLegalSubMode("cost_calculator")}
+            className={`px-4 py-2.5 rounded-xl border-[1.5px] text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer transition-all ${
+              legalSubMode === "cost_calculator"
+                ? "bg-[#0D2542] text-[#FFF6BC] border-[#0D2542] shadow-[0_3px_0_rgba(2,132,199,0.35)]"
+                : "bg-white text-[#0D2542] border-[#0D2542]/25 hover:bg-[#F0F9FF]"
+            }`}
+          >
+            <Calculator className="w-4 h-4" />
+            2. Dự toán Chi phí Sổ đỏ, Lên Thổ cư, Sang tên &amp; Tách thửa
+          </button>
         </div>
+
+        {/* 5-Procedure Interactive Selector Strip (only in Cost Calculator mode) */}
+        {legalSubMode === "cost_calculator" && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 mt-3">
+            {PROCEDURES.map((proc) => {
+              const Icon = proc.icon;
+              const active = procedureType === proc.id;
+              return (
+                <button
+                  key={proc.id}
+                  type="button"
+                  onClick={() => handleSelectProcedure(proc.id)}
+                  className={`text-left rounded-xl p-2.5 border-[1.5px] transition-all cursor-pointer ${
+                    active
+                      ? "bg-[#0D2542] text-white border-[#0D2542] shadow-[0_3px_0_rgba(13,37,66,0.28)]"
+                      : "bg-white/95 text-[#0D2542] border-[#0D2542]/20 hover:border-[#0284C7] hover:bg-[#F0F9FF]"
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <Icon className={`w-4 h-4 shrink-0 ${active ? "text-[#FFF6BC]" : "text-[#0284C7]"}`} />
+                    <span className="text-xs font-extrabold truncate">{proc.label}</span>
+                  </div>
+                  <div className={`text-[10.5px] mt-0.5 truncate ${active ? "text-[#BAE6FD]" : "text-[#475569]"}`}>
+                    {proc.shortDesc}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
-      {/* Main 2-Column Workspace */}
+      {legalSubMode === "due_diligence" ? (
+        <DueDiligenceScannerView prefill={legalPrefill} onConsumedPrefill={clearLegalPrefill} />
+      ) : (
+      /* Main 2-Column Workspace */
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* LEFT COLUMN: Input Form */}
         <form
@@ -1124,6 +1164,7 @@ export function LegalPrescreenView() {
           <DisclaimerBanner text={result?.disclaimer} />
         </div>
       </div>
+      )}
     </div>
   );
 }

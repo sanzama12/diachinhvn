@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import Response
 
-from ..dtos.market_legal_dto import LegalPrescreenRequest
+from ..dtos.market_legal_dto import DueDiligenceRequest, LegalPrescreenRequest
 from ..services.market_legal_service import MarketLegalService
 from ..views.json_view import JsonView
 
@@ -59,3 +59,14 @@ class MarketLegalController:
     @staticmethod
     def legal_prescreen(payload: LegalPrescreenRequest) -> dict[str, Any]:
         return JsonView.ok(MarketLegalService.prescreen_legal(payload))
+
+    @staticmethod
+    async def run_due_diligence(response: Response, payload: DueDiligenceRequest) -> dict[str, Any]:
+        data = await MarketLegalService.run_due_diligence(payload)
+        JsonView.attach_planning_headers(
+            response,
+            metric_name="due-diligence",
+            latency_ms=data["latency_ms"],
+            cache_control="no-store",
+        )
+        return JsonView.ok(data)

@@ -341,6 +341,7 @@ export interface LegalPrescreenInput {
 
 export interface LegalPrefillContext {
   province_code: string;
+  initial_mode?: "due_diligence" | "cost_calculator";
   procedure_type?: LegalProcedureType;
   zoning_land_code?: string;
   current_land_code?: string;
@@ -351,6 +352,153 @@ export interface LegalPrefillContext {
   public_zoning_overlap_pct?: number;
   has_vn2000_survey_map?: boolean;
   location_label?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  map_sheet_no?: number | null;
+  parcel_no?: number | null;
+}
+
+export interface DueDiligenceInput {
+  province_code: string;
+  location_query?: string;
+  project_or_owner_name?: string | null;
+  tax_code?: string | null;
+  map_sheet_no?: number | null;
+  parcel_no?: number | null;
+  lat?: number | null;
+  lng?: number | null;
+  area_sqm?: number;
+  residential_quota_sqm?: number;
+  asking_price_vnd_sqm?: number | null;
+  state_price_vnd_sqm?: number | null;
+  has_red_book_tax_debt_note?: boolean;
+  unpaid_tax_amount_vnd?: number | null;
+  overdue_days?: number;
+}
+
+export interface DueDiligencePillar {
+  id: string;
+  name_vi: string;
+  weight_pct: number;
+  score: number;
+  summary_vi: string;
+}
+
+export interface DueDiligenceAlert {
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
+  pillar: string;
+  code: string;
+  title_vi: string;
+  detail_vi: string;
+  action_vi: string;
+}
+
+export interface DueDiligenceOsintArticle {
+  title: string;
+  url: string;
+  source: string;
+  is_trusted_source: boolean;
+  pub_date: string;
+  pub_year: number | null;
+  category: string;
+  severity: "CRITICAL" | "HIGH" | "MEDIUM";
+  matched_keyword: string;
+  rank_score: number;
+}
+
+export interface DueDiligenceResult {
+  latency_ms: number;
+  province_code: string;
+  province_name: string;
+  location_query: string;
+  safety_score: number;
+  risk_tier: "SAFE_LOW_RISK" | "MODERATE_CAUTION" | "HIGH_RISK_INVESTIGATE" | "CRITICAL_DO_NOT_DEPOSIT";
+  risk_label_vi: string;
+  has_critical_veto: boolean;
+  copy_search_query: string;
+  pillars: DueDiligencePillar[];
+  alerts: DueDiligenceAlert[];
+  tax_entity: {
+    queried: boolean;
+    status: string;
+    tax_code?: string | null;
+    is_active?: boolean | null;
+    risk_level: string;
+    message_vi: string;
+    source_label?: string;
+    official_verify_url?: string;
+    entity?: {
+      tax_code: string;
+      name: string;
+      international_name: string;
+      short_name: string;
+      address: string;
+      tax_status: string;
+    } | null;
+  };
+  tax_calculations: {
+    annual_non_agri_land_tax_vnd: number | null;
+    annual_non_agri_land_tax_vi: string;
+    annual_tax_formula_vi: string;
+    annual_tax_legal_basis: string;
+    has_red_book_tax_debt_note: boolean;
+    unpaid_tax_amount_vnd: number | null;
+    overdue_days: number;
+    late_payment_penalty_vnd: number | null;
+    late_payment_penalty_vi: string | null;
+    total_arrears_due_vnd: number | null;
+    total_arrears_due_vi: string | null;
+    late_penalty_formula_vi: string;
+  };
+  osint_disputes: {
+    queried_target?: string;
+    total_scanned_raw?: number;
+    relevant_hit_count: number;
+    critical_hit_count: number;
+    high_hit_count: number;
+    articles: DueDiligenceOsintArticle[];
+    latency_ms?: number;
+    source_label?: string;
+  };
+  market_signals: {
+    sample_count: number;
+    area_avg_vnd_sqm: number | null;
+    area_median_vnd_sqm: number | null;
+    area_p25_vnd_sqm: number | null;
+    area_p75_vnd_sqm: number | null;
+    red_flag_listing_count: number;
+    red_flag_ratio_pct: number;
+    flagged_samples: Array<{
+      list_id: number;
+      subject: string;
+      price_vnd_sqm: number;
+      severity: string;
+      reason_vi: string;
+      listing_url: string;
+    }>;
+    price_anomaly: {
+      status: "PRICE_TRAP_EXTREME" | "BELOW_MARKET_VERIFY" | "OVERPRICED_BUBBLE" | "NORMAL_RANGE";
+      asking_price_vnd_sqm: number;
+      area_median_vnd_sqm: number;
+      ratio_vs_median: number;
+      diff_vs_median_pct: number;
+      modified_z_iqr: number;
+      verdict_vi: string;
+    } | null;
+  };
+  planning_check: {
+    alert_level: string;
+    alert_headline_vi: string;
+    is_official_public_data: boolean;
+  } | null;
+  official_registries: Array<{
+    id: string;
+    name_vi: string;
+    purpose_vi: string;
+    url: string;
+    suggested_keyword: string;
+  }>;
+  disclaimer: string;
 }
 
 export interface LegalPrescreenResult {

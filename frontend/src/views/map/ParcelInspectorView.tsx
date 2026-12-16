@@ -868,6 +868,28 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                     onClick={() =>
                       sendContextToLegal({
                         province_code: selectedProvince.province_code,
+                        initial_mode: "due_diligence",
+                        area_sqm: selectedFootprint.area_sqm,
+                        lat: selectedFootprint.polylabel_wgs84[1],
+                        lng: selectedFootprint.polylabel_wgs84[0],
+                        state_residential_price_vnd_sqm:
+                          selectedFootprint.matched_state_price?.vt1_vnd_sqm ??
+                          livePriceBenchmark?.official_state_price.avg_vt1_vnd_sqm ??
+                          null,
+                        location_label: selectedFootprint.nearest_street_name || selectedFootprint.label,
+                      })
+                    }
+                    className="w-full h-[38px] rounded-xl bg-[#FEF2F2] hover:bg-red-100 border-[1.5px] border-[#DC2626] text-[#991B1B] text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Siren className="w-4 h-4 text-[#DC2626]" />
+                    Quét Tranh chấp, Thuế má &amp; Bẫy giá lô này →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      sendContextToLegal({
+                        province_code: selectedProvince.province_code,
+                        initial_mode: "cost_calculator",
                         procedure_type: "CONVERT_TO_RESIDENTIAL",
                         zoning_land_code: fastPlanningResult?.primary_zone?.land_use.land_code || "UNSYNCED",
                         area_sqm: selectedFootprint.area_sqm,
@@ -885,7 +907,7 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                     className="w-full h-[38px] rounded-xl bg-[#FFF6BC] hover:bg-[#FCEB8A] border-[1.5px] border-[#0D2542] text-[#0D2542] text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Scale className="w-4 h-4 text-[#0284C7]" />
-                    Soi Pháp lý, Phí Lên Thổ Cư &amp; Rủi ro lô này →
+                    Tính Phí Sổ đỏ, Lên Thổ Cư &amp; Rủi ro lô này →
                   </button>
                 </div>
               </div>
@@ -1477,31 +1499,55 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    sendContextToLegal({
-                      province_code: activeParcel.province_code,
-                      procedure_type: "CONVERT_TO_RESIDENTIAL",
-                      zoning_land_code:
-                        activeParcel.zoning_overlay.overlaps[0]?.land_code ||
-                        fastPlanningResult?.primary_zone?.land_use.land_code ||
-                        "UNSYNCED",
-                      public_zoning_overlap_pct: activeParcel.zoning_overlay.overlaps
-                        .filter((o) => o.is_public_acquisition)
-                        .reduce((acc, o) => acc + o.overlap_ratio_pct, 0),
-                      area_sqm: activeParcel.geometry.area_sqm,
-                      has_vn2000_survey_map: true,
-                      state_residential_price_vnd_sqm:
-                        livePriceBenchmark?.official_state_price.avg_vt1_vnd_sqm ?? null,
-                      location_label: `Tờ ${activeParcel.map_sheet_no} / Thửa ${activeParcel.parcel_no} (${activeParcel.province_name})`,
-                    })
-                  }
-                  className="w-full h-[38px] rounded-xl bg-[#FFF6BC] hover:bg-[#FCEB8A] border-[1.5px] border-[#0D2542] text-[#0D2542] text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Scale className="w-4 h-4 text-[#0284C7]" />
-                  Tính Phí Sổ đỏ, Lên Thổ Cư &amp; Rủi ro thửa này →
-                </button>
+                <div className="grid grid-cols-1 gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      sendContextToLegal({
+                        province_code: activeParcel.province_code,
+                        initial_mode: "due_diligence",
+                        lat: activeParcel.geometry.centroid_wgs84.lat,
+                        lng: activeParcel.geometry.centroid_wgs84.lng,
+                        map_sheet_no: activeParcel.map_sheet_no,
+                        parcel_no: activeParcel.parcel_no,
+                        area_sqm: activeParcel.geometry.area_sqm,
+                        state_residential_price_vnd_sqm:
+                          livePriceBenchmark?.official_state_price.avg_vt1_vnd_sqm ?? null,
+                        location_label: `${activeParcel.province_name}`,
+                      })
+                    }
+                    className="w-full h-[38px] rounded-xl bg-[#FEF2F2] hover:bg-red-100 border-[1.5px] border-[#DC2626] text-[#991B1B] text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Siren className="w-4 h-4 text-[#DC2626]" />
+                    Quét Tranh chấp, Thuế má &amp; Kê biên thửa Sổ đỏ này →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      sendContextToLegal({
+                        province_code: activeParcel.province_code,
+                        initial_mode: "cost_calculator",
+                        procedure_type: "CONVERT_TO_RESIDENTIAL",
+                        zoning_land_code:
+                          activeParcel.zoning_overlay.overlaps[0]?.land_code ||
+                          fastPlanningResult?.primary_zone?.land_use.land_code ||
+                          "UNSYNCED",
+                        public_zoning_overlap_pct: activeParcel.zoning_overlay.overlaps
+                          .filter((o) => o.is_public_acquisition)
+                          .reduce((acc, o) => acc + o.overlap_ratio_pct, 0),
+                        area_sqm: activeParcel.geometry.area_sqm,
+                        has_vn2000_survey_map: true,
+                        state_residential_price_vnd_sqm:
+                          livePriceBenchmark?.official_state_price.avg_vt1_vnd_sqm ?? null,
+                        location_label: `Tờ ${activeParcel.map_sheet_no} / Thửa ${activeParcel.parcel_no} (${activeParcel.province_name})`,
+                      })
+                    }
+                    className="w-full h-[38px] rounded-xl bg-[#FFF6BC] hover:bg-[#FCEB8A] border-[1.5px] border-[#0D2542] text-[#0D2542] text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Scale className="w-4 h-4 text-[#0284C7]" />
+                    Tính Phí Sổ đỏ, Lên Thổ Cư &amp; Rủi ro thửa này →
+                  </button>
+                </div>
               </div>
             )}
 

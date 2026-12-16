@@ -45,3 +45,22 @@ class LegalPrescreenRequest(BaseModel):
     # Optional context label passed from Map Inspector (street/lot name)
     location_label: str | None = None
 
+
+class DueDiligenceRequest(BaseModel):
+    province_code: str
+    location_query: str = ""
+    project_or_owner_name: str | None = None
+    tax_code: str | None = None
+    map_sheet_no: int | None = Field(default=None, ge=1, le=99999)
+    parcel_no: int | None = Field(default=None, ge=1, le=999999)
+    lat: float | None = Field(default=None, ge=7.0, le=24.5)
+    lng: float | None = Field(default=None, ge=101.5, le=115.0)
+    area_sqm: float = Field(default=100.0, gt=0.0, le=500000.0)
+    residential_quota_sqm: float = Field(default=150.0, gt=0.0, le=5000.0)
+    asking_price_vnd_sqm: int | None = Field(default=None, ge=0, le=2_500_000_000)
+    state_price_vnd_sqm: int | None = Field(default=None, ge=0, le=2_000_000_000)
+    has_red_book_tax_debt_note: bool = False
+    unpaid_tax_amount_vnd: int | None = Field(default=None, ge=0, le=5_000_000_000_000)
+    overdue_days: int = Field(default=0, ge=0, le=36500)
+
+

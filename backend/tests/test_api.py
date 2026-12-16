@@ -474,6 +474,34 @@ def test_legal_procedures_cost_and_risk_alerts() -> None:
     assert b_data["readiness_level"] == "RED"
     assert any(r["code"] == "BUILD_ON_AGRI_LAND_ILLEGAL" for r in b_data["risk_alerts"])
 
+    # 6. 5-Pillar Due-Diligence Dispute & Tax Arrears Engine:
+    # Page-4 red-book tax debt -> HARD VETO (CRITICAL_DO_NOT_DEPOSIT, score <= 38)
+    # Annual non-agri tax: 100 m² × 0.03% × 10,000,000 = 300,000 VND/year
+    # Late payment penalty: 100,000,000 × 0.03% × 100 days = 3,000,000 VND
+    dd = client.post(
+        "/api/v1/legal/due-diligence",
+        headers=admin_headers,
+        json={
+            "province_code": "VN-LD",
+            "location_query": "Thị xã La Gi",
+            "area_sqm": 100.0,
+            "residential_quota_sqm": 150.0,
+            "state_price_vnd_sqm": 10_000_000,
+            "has_red_book_tax_debt_note": True,
+            "unpaid_tax_amount_vnd": 100_000_000,
+            "overdue_days": 100,
+        },
+    )
+    assert dd.status_code == 200, dd.text
+    dd_data = dd.json()["data"]
+    assert dd_data["has_critical_veto"] is True
+    assert dd_data["risk_tier"] == "CRITICAL_DO_NOT_DEPOSIT"
+    assert dd_data["safety_score"] <= 38
+    assert dd_data["tax_calculations"]["annual_non_agri_land_tax_vnd"] == 300_000
+    assert dd_data["tax_calculations"]["late_payment_penalty_vnd"] == 3_000_000
+    assert len(dd_data["pillars"]) == 5
+    assert len(dd_data["official_registries"]) == 5
+
 
 if __name__ == "__main__":
     test_health_and_34_provinces()
