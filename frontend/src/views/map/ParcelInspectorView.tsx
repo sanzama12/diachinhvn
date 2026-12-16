@@ -19,6 +19,7 @@ import {
   MapPin,
   Radar,
   Route,
+  Scale,
   ScanLine,
   Search,
   ShieldAlert,
@@ -112,6 +113,7 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
     selectedLandCode,
     setSelectedLandCode,
     sendFootprintToDigitizer,
+    sendContextToLegal,
     setActiveTab,
     triggerFlyTo,
   } = useMapStore();
@@ -850,15 +852,41 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                   />
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => sendFootprintToDigitizer(selectedFootprint)}
-                  className="w-full h-[40px] rounded-xl bg-[#0EA5E9] hover:bg-[#0284C7] text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <ScanLine className="w-4 h-4" />
-                  Đưa tọa độ này sang Công cụ Định vị VN-2000
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+                <div className="grid grid-cols-1 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => sendFootprintToDigitizer(selectedFootprint)}
+                    className="w-full h-[38px] rounded-xl bg-[#0EA5E9] hover:bg-[#0284C7] text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <ScanLine className="w-4 h-4" />
+                    Đưa tọa độ này sang Công cụ Định vị VN-2000
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      sendContextToLegal({
+                        province_code: selectedProvince.province_code,
+                        procedure_type: "CONVERT_TO_RESIDENTIAL",
+                        zoning_land_code: fastPlanningResult?.primary_zone?.land_use.land_code || "UNSYNCED",
+                        area_sqm: selectedFootprint.area_sqm,
+                        frontage_width_m: selectedFootprint.frontage_width_m ?? null,
+                        state_residential_price_vnd_sqm:
+                          selectedFootprint.matched_state_price?.vt1_vnd_sqm ??
+                          livePriceBenchmark?.official_state_price.avg_vt1_vnd_sqm ??
+                          null,
+                        has_vn2000_survey_map: true,
+                        location_label: `${selectedFootprint.label}${
+                          selectedFootprint.nearest_street_name ? ` · ${selectedFootprint.nearest_street_name}` : ""
+                        }`,
+                      })
+                    }
+                    className="w-full h-[38px] rounded-xl bg-[#FFF6BC] hover:bg-[#FCEB8A] border-[1.5px] border-[#0D2542] text-[#0D2542] text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Scale className="w-4 h-4 text-[#0284C7]" />
+                    Soi Pháp lý, Phí Lên Thổ Cư &amp; Rủi ro lô này →
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1110,6 +1138,27 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                     province={selectedProvince}
                   />
                 )}
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    sendContextToLegal({
+                      province_code: selectedProvince.province_code,
+                      procedure_type: "TRANSFER_BUY_SELL",
+                      zoning_land_code: fastPlanningResult?.primary_zone?.land_use.land_code || "UNSYNCED",
+                      area_sqm: 100,
+                      state_residential_price_vnd_sqm:
+                        selectedStreet.matched_state_price?.vt1_vnd_sqm ??
+                        livePriceBenchmark?.official_state_price.avg_vt1_vnd_sqm ??
+                        null,
+                      location_label: `${selectedStreet.name} (${selectedProvince.name_vi})`,
+                    })
+                  }
+                  className="w-full h-[38px] rounded-xl bg-[#FFF6BC] hover:bg-[#FCEB8A] border-[1.5px] border-[#0D2542] text-[#0D2542] text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Scale className="w-4 h-4 text-[#0284C7]" />
+                  Tính Phí Sổ đỏ, Lên Thổ Cư &amp; Rủi ro tuyến này →
+                </button>
               </div>
             )}
 
@@ -1209,15 +1258,40 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                   />
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => scanAt(inspectedPoint.wgs84.lat, inspectedPoint.wgs84.lng)}
-                  disabled={isScanningMicro}
-                  className="w-full h-[38px] rounded-xl bg-[#0EA5E9] hover:bg-[#0284C7] text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Radar className="w-4 h-4" />
-                  Quét tất cả Đường &amp; Lô quanh điểm này
-                </button>
+                <div className="grid grid-cols-1 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => scanAt(inspectedPoint.wgs84.lat, inspectedPoint.wgs84.lng)}
+                    disabled={isScanningMicro}
+                    className="w-full h-[38px] rounded-xl bg-[#0EA5E9] hover:bg-[#0284C7] text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Radar className="w-4 h-4" />
+                    Quét tất cả Đường &amp; Lô quanh điểm này
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      sendContextToLegal({
+                        province_code: inspectedPoint.province_code,
+                        procedure_type: "CONVERT_TO_RESIDENTIAL",
+                        zoning_land_code: fastPlanningResult?.primary_zone?.land_use.land_code || "UNSYNCED",
+                        area_sqm: 100,
+                        state_residential_price_vnd_sqm:
+                          inspectedPoint.matched_state_price?.vt1_vnd_sqm ??
+                          livePriceBenchmark?.official_state_price.avg_vt1_vnd_sqm ??
+                          null,
+                        location_label:
+                          inspectedPoint.address.road ||
+                          inspectedPoint.address.ward_or_suburb ||
+                          inspectedPoint.province_name,
+                      })
+                    }
+                    className="w-full h-[38px] rounded-xl bg-[#FFF6BC] hover:bg-[#FCEB8A] border-[1.5px] border-[#0D2542] text-[#0D2542] text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Scale className="w-4 h-4 text-[#0284C7]" />
+                    Kiểm tra Pháp lý, Lên Thổ Cư &amp; Rủi ro vị trí này →
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1322,6 +1396,31 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                     Chu vi: <strong>{activeParcel.geometry.perimeter_m} m</strong> · Chưa có lớp quy hoạch vector nguồn chính thức phủ tọa độ này.
                   </p>
                 )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    sendContextToLegal({
+                      province_code: activeParcel.province_code,
+                      procedure_type: "CONVERT_TO_RESIDENTIAL",
+                      zoning_land_code:
+                        activeParcel.zoning_overlay.overlaps[0]?.land_code ||
+                        fastPlanningResult?.primary_zone?.land_use.land_code ||
+                        "UNSYNCED",
+                      public_zoning_overlap_pct: activeParcel.zoning_overlay.overlaps
+                        .filter((o) => o.is_public_acquisition)
+                        .reduce((acc, o) => acc + o.overlap_ratio_pct, 0),
+                      area_sqm: activeParcel.geometry.area_sqm,
+                      has_vn2000_survey_map: true,
+                      state_residential_price_vnd_sqm:
+                        livePriceBenchmark?.official_state_price.avg_vt1_vnd_sqm ?? null,
+                      location_label: `Tờ ${activeParcel.map_sheet_no} / Thửa ${activeParcel.parcel_no} (${activeParcel.province_name})`,
+                    })
+                  }
+                  className="w-full h-[38px] rounded-xl bg-[#FFF6BC] hover:bg-[#FCEB8A] border-[1.5px] border-[#0D2542] text-[#0D2542] text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Scale className="w-4 h-4 text-[#0284C7]" />
+                  Tính Phí Sổ đỏ, Lên Thổ Cư &amp; Rủi ro thửa này →
+                </button>
               </div>
             )}
 

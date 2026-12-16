@@ -146,7 +146,7 @@ export function ProvenanceCard({ source }: { source: SourceProvenance }) {
 }
 
 /** Compact legal disclaimer attached to every lookup screen */
-export function DisclaimerBanner({ compact = false }: { compact?: boolean }) {
+export function DisclaimerBanner({ compact = false, text }: { compact?: boolean; text?: string }) {
   return (
     <div
       className={`flex items-start gap-2 rounded-xl border border-[#D4E6F1] bg-[#F8FBFE] text-[#475569] ${
@@ -155,8 +155,13 @@ export function DisclaimerBanner({ compact = false }: { compact?: boolean }) {
     >
       <Info className="w-3.5 h-3.5 text-[#5BA4CF] shrink-0 mt-0.5" />
       <p className="leading-relaxed">
-        <strong className="text-[#1B4965]">Miễn trừ trách nhiệm:</strong> Dữ liệu bản đồ, quy hoạch, bảng giá đất và sàng lọc pháp lý chỉ phục vụ tra cứu tham khảo. Vui lòng đối chiếu hồ sơ gốc tại{" "}
-        <strong className="text-[#1B4965]">Văn phòng Đăng ký đất đai</strong> hoặc cơ quan chức năng có thẩm quyền trước khi giao dịch.
+        <strong className="text-[#1B4965]">Miễn trừ trách nhiệm:</strong>{" "}
+        {text || (
+          <>
+            Dữ liệu bản đồ, quy hoạch, bảng giá đất và sàng lọc pháp lý chỉ phục vụ tra cứu tham khảo. Vui lòng đối chiếu hồ sơ gốc tại{" "}
+            <strong className="text-[#1B4965]">Văn phòng Đăng ký đất đai</strong> hoặc cơ quan chức năng có thẩm quyền trước khi giao dịch.
+          </>
+        )}
       </p>
     </div>
   );

@@ -96,4 +96,24 @@ class MarketLegalService:
 
     @staticmethod
     def prescreen_legal(payload: LegalPrescreenRequest) -> dict[str, Any]:
-        return evaluate_legal_prescreen(payload.model_dump())
+        # Expose ONLY verified official State Land Prices already synced for this province
+        # so the user can pick a real street VT1 in 1 click (STRICT ZERO-HALLUCINATION — never fabricated!)
+        synced_prices = repo.list_state_prices(province_code=payload.province_code, land_code="ODT")
+        ref_prices = [
+            {
+                "price_id": item["price_id"],
+                "street_name": item["street_name"],
+                "segment": f"{item.get('segment_from', '')} – {item.get('segment_to', '')}".strip(" –"),
+                "land_code": item["land_code"],
+                "vt1_vnd_sqm": item["vt1_vnd_sqm"],
+                "vt2_vnd_sqm": item.get("vt2_vnd_sqm"),
+                "vt3_vnd_sqm": item.get("vt3_vnd_sqm"),
+                "vt4_vnd_sqm": item.get("vt4_vnd_sqm"),
+                "legal_document": item.get("legal_document", ""),
+            }
+            for item in synced_prices[:8]
+        ]
+        return evaluate_legal_prescreen(
+            payload.model_dump(),
+            province_reference_prices=ref_prices,
+        )

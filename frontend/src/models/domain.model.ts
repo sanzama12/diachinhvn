@@ -238,6 +238,13 @@ export interface CustomOverlayLayer {
   visible: boolean;
 }
 
+export type LegalProcedureType =
+  | "FIRST_CERTIFICATE"
+  | "CONVERT_TO_RESIDENTIAL"
+  | "TRANSFER_BUY_SELL"
+  | "SPLIT_PARCEL"
+  | "CONSTRUCTION_PERMIT";
+
 export interface LegalPrescreenCheck {
   criterion: string;
   status: "PASS" | "WARN" | "FAIL";
@@ -245,10 +252,124 @@ export interface LegalPrescreenCheck {
   clause: string;
 }
 
+export interface LegalRiskAlert {
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
+  code: string;
+  title_vi: string;
+  impact_vi: string;
+  mitigation_vi: string;
+  legal_basis: string;
+}
+
+export interface LegalCostItem {
+  name_vi: string;
+  formula_vi: string;
+  amount_vnd: number | null;
+  min_vnd: number | null;
+  max_vnd: number | null;
+  amount_range_vi: string;
+  legal_basis: string;
+  payer_vi: string;
+  is_official_tax: boolean;
+  note_vi?: string | null;
+}
+
+export interface LegalProvinceRefPrice {
+  price_id: string;
+  street_name: string;
+  segment: string;
+  land_code: string;
+  vt1_vnd_sqm: number;
+  vt2_vnd_sqm?: number | null;
+  vt3_vnd_sqm?: number | null;
+  vt4_vnd_sqm?: number | null;
+  legal_document: string;
+}
+
+export interface LegalCostEstimation {
+  currency: "VND";
+  has_price_basis: boolean;
+  price_basis_note_vi: string;
+  area_sqm: number;
+  state_residential_price_used: number | null;
+  state_agri_price_used: number | null;
+  contract_price_used: number | null;
+  total_min_vnd: number | null;
+  total_max_vnd: number | null;
+  total_estimated_vnd: number | null;
+  total_summary_vi: string;
+  items: LegalCostItem[];
+  province_reference_prices: LegalProvinceRefPrice[];
+}
+
+export interface LegalRoadmapStep {
+  step_no: number;
+  title_vi: string;
+  agency_vi: string;
+  duration_days_vi: string;
+  detail_vi: string;
+}
+
+export interface LegalPrescreenInput {
+  province_code: string;
+  procedure_type?: LegalProcedureType;
+  current_land_code?: string;
+  zoning_land_code: string;
+  public_zoning_overlap_pct: number;
+  area_sqm?: number;
+  residential_quota_sqm?: number;
+  frontage_width_m?: number | null;
+  split_count?: number;
+  state_residential_price_vnd_sqm?: number | null;
+  state_agri_price_vnd_sqm?: number | null;
+  contract_price_vnd?: number | null;
+  has_existing_certificate?: boolean;
+  is_mortgaged?: boolean;
+  is_co_owned?: boolean;
+  has_public_road_access?: boolean;
+  land_expiry_expired?: boolean;
+  has_construction_violation?: boolean;
+  has_dispute: boolean;
+  has_acquisition_notice: boolean;
+  document_status: string;
+  stable_use_since_year: number;
+  commune_confirmed_no_dispute: boolean;
+  has_vn2000_survey_map: boolean;
+  satellite_continuity_verified: boolean;
+  location_label?: string | null;
+}
+
+export interface LegalPrefillContext {
+  province_code: string;
+  procedure_type?: LegalProcedureType;
+  zoning_land_code?: string;
+  current_land_code?: string;
+  area_sqm?: number;
+  frontage_width_m?: number | null;
+  state_residential_price_vnd_sqm?: number | null;
+  contract_price_vnd?: number | null;
+  public_zoning_overlap_pct?: number;
+  has_vn2000_survey_map?: boolean;
+  location_label?: string | null;
+}
+
 export interface LegalPrescreenResult {
+  procedure_type: LegalProcedureType;
+  procedure_label_vi: string;
+  estimated_sla_vi: string;
   readiness_level: LegalReadinessLevel;
   readiness_label_vi: string;
   readiness_score: number;
+  executive_summary_vi: string;
+  risk_summary: {
+    total_alerts: number;
+    critical_count: number;
+    high_count: number;
+    medium_count: number;
+  };
+  risk_alerts: LegalRiskAlert[];
+  cost_estimation: LegalCostEstimation;
+  roadmap_steps: LegalRoadmapStep[];
   checks: LegalPrescreenCheck[];
   missing_documents: string[];
   statutory_citations: Array<{ article: string; document: string; summary: string }>;

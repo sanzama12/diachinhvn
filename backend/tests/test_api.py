@@ -356,10 +356,124 @@ def test_location_history_save_pin_dedup_and_delete() -> None:
     assert client.get("/api/v1/history", headers=admin_headers).json()["data"] == []
 
 
+def test_legal_procedures_cost_and_risk_alerts() -> None:
+    admin_headers = {"Authorization": f"Bearer {_login('admin@diachinhvn.vn', 'Admin@2026')['access_token']}"}
+
+    # 1. Lên Thổ cư (CONVERT_TO_RESIDENTIAL): exact NĐ 103/2024 Điều 8 math!
+    # 100 m² × (10,000,000 - 500,000) = 950,000,000 VND + 0.5% × 100 × 10,000,000 = 5,000,000 VND
+    conv = client.post(
+        "/api/v1/legal/prescreen",
+        headers=admin_headers,
+        json={
+            "province_code": "VN-LD",
+            "procedure_type": "CONVERT_TO_RESIDENTIAL",
+            "current_land_code": "CLN",
+            "zoning_land_code": "ODT",
+            "area_sqm": 100.0,
+            "state_residential_price_vnd_sqm": 10_000_000,
+            "state_agri_price_vnd_sqm": 500_000,
+            "has_existing_certificate": True,
+            "has_public_road_access": True,
+            "has_vn2000_survey_map": True,
+        },
+    )
+    assert conv.status_code == 200, conv.text
+    c_data = conv.json()["data"]
+    assert c_data["procedure_type"] == "CONVERT_TO_RESIDENTIAL"
+    assert c_data["cost_estimation"]["has_price_basis"] is True
+    assert c_data["cost_estimation"]["items"][0]["amount_vnd"] == 950_000_000
+    assert c_data["cost_estimation"]["items"][1]["amount_vnd"] == 5_000_000
+    assert len(c_data["roadmap_steps"]) == 4
+
+    # 2. Lên Thổ cư on non-residential zoning (CLN) -> MUST block (RED) with CRITICAL risk alert!
+    conv_block = client.post(
+        "/api/v1/legal/prescreen",
+        headers=admin_headers,
+        json={
+            "province_code": "VN-LD",
+            "procedure_type": "CONVERT_TO_RESIDENTIAL",
+            "current_land_code": "LUC",
+            "zoning_land_code": "LUC",
+            "area_sqm": 200.0,
+            "has_existing_certificate": True,
+        },
+    )
+    assert conv_block.status_code == 200
+    cb_data = conv_block.json()["data"]
+    assert cb_data["readiness_level"] == "RED"
+    assert cb_data["risk_summary"]["critical_count"] >= 1
+    assert cb_data["cost_estimation"]["has_price_basis"] is False  # Zero hallucination when no price entered!
+
+    # 3. Mua bán / Sang tên (TRANSFER_BUY_SELL): 2% TNCN + 0.5% trước bạ + TT 257 notary + mortgage alert
+    # Contract 3,000,000,000 -> TNCN = 60,000,000, Trước bạ = 15,000,000, Notary = 2,200,000
+    transfer = client.post(
+        "/api/v1/legal/prescreen",
+        headers=admin_headers,
+        json={
+            "province_code": "VN-HCM",
+            "procedure_type": "TRANSFER_BUY_SELL",
+            "current_land_code": "ODT",
+            "zoning_land_code": "ODT",
+            "area_sqm": 60.0,
+            "contract_price_vnd": 3_000_000_000,
+            "has_existing_certificate": True,
+            "is_mortgaged": True,
+            "is_co_owned": True,
+        },
+    )
+    assert transfer.status_code == 200, transfer.text
+    t_data = transfer.json()["data"]
+    assert t_data["cost_estimation"]["items"][0]["amount_vnd"] == 60_000_000
+    assert t_data["cost_estimation"]["items"][1]["amount_vnd"] == 15_000_000
+    assert t_data["cost_estimation"]["items"][2]["amount_vnd"] == 2_200_000
+    risk_codes = {r["code"] for r in t_data["risk_alerts"]}
+    assert "MORTGAGED_ENCUMBRANCE" in risk_codes
+    assert "CO_OWNERSHIP_CONSENT" in risk_codes
+
+    # 4. Tách thửa (SPLIT_PARCEL) without public road access -> RED + SPLIT_NO_PUBLIC_ROAD
+    split = client.post(
+        "/api/v1/legal/prescreen",
+        headers=admin_headers,
+        json={
+            "province_code": "VN-DN",
+            "procedure_type": "SPLIT_PARCEL",
+            "current_land_code": "ODT",
+            "zoning_land_code": "ODT",
+            "area_sqm": 120.0,
+            "split_count": 2,
+            "has_existing_certificate": True,
+            "has_public_road_access": False,
+        },
+    )
+    assert split.status_code == 200
+    s_data = split.json()["data"]
+    assert s_data["readiness_level"] == "RED"
+    assert any(r["code"] == "SPLIT_NO_PUBLIC_ROAD" for r in s_data["risk_alerts"])
+
+    # 5. Xin phép Xây dựng (CONSTRUCTION_PERMIT) on CLN -> RED + BUILD_ON_AGRI_LAND_ILLEGAL
+    build = client.post(
+        "/api/v1/legal/prescreen",
+        headers=admin_headers,
+        json={
+            "province_code": "VN-HN",
+            "procedure_type": "CONSTRUCTION_PERMIT",
+            "current_land_code": "CLN",
+            "zoning_land_code": "ODT",
+            "area_sqm": 80.0,
+            "has_existing_certificate": True,
+        },
+    )
+    assert build.status_code == 200
+    b_data = build.json()["data"]
+    assert b_data["readiness_level"] == "RED"
+    assert any(r["code"] == "BUILD_ON_AGRI_LAND_ILLEGAL" for r in b_data["risk_alerts"])
+
+
 if __name__ == "__main__":
     test_health_and_34_provinces()
     test_registration_pending_approval_and_rbac_feature_flags()
     test_zero_hallucination_unsynced_province_and_legal_prescreen()
     test_fast_planning_ram_lookup_3_tier_alerts_and_tt08_decoder()
     test_location_history_save_pin_dedup_and_delete()
-    print("\n=== ALL BACKEND RBAC, ZERO-HALLUCINATION, FAST PLANNING & HISTORY TESTS PASSED ===")
+    test_legal_procedures_cost_and_risk_alerts()
+    print("\n=== ALL BACKEND RBAC, ZERO-HALLUCINATION, FAST PLANNING, HISTORY & LEGAL COST/RISK TESTS PASSED ===")

@@ -24,6 +24,7 @@ import type {
   FeatureFlags,
   HeatIndexMetricRecord,
   InspectedPointResult,
+  LegalPrescreenInput,
   LegalPrescreenResult,
   LocatedLocalityResult,
   LocationHistoryRecord,
@@ -807,18 +808,7 @@ export const diachinhApi = {
     }
   },
 
-  async legalPrescreen(payload: {
-    province_code: string;
-    zoning_land_code: string;
-    public_zoning_overlap_pct: number;
-    has_dispute: boolean;
-    has_acquisition_notice: boolean;
-    document_status: string;
-    stable_use_since_year: number;
-    commune_confirmed_no_dispute: boolean;
-    has_vn2000_survey_map: boolean;
-    satellite_continuity_verified: boolean;
-  }): Promise<LegalPrescreenResult> {
+  async legalPrescreen(payload: LegalPrescreenInput): Promise<LegalPrescreenResult> {
     try {
       return await apiFetch<LegalPrescreenResult>("/legal/prescreen", {
         method: "POST",
@@ -826,12 +816,15 @@ export const diachinhApi = {
       });
     } catch (err) {
       if (err instanceof ApiError) throw err;
-      // Exact deterministic fallback matching backend/app/services/legal_rag_service.py
+      // Offline fallback matching backend LegalPrescreenResult shape
       const blockedCodes = new Set(["DGT", "DTL", "CQP", "CAN", "RPH", "RDD", "DGD", "DYT", "DKV", "MNC"]);
+      const procedureType = payload.procedure_type ?? "FIRST_CERTIFICATE";
+      const areaSqm = payload.area_sqm ?? 100;
       let score = 100;
       let hardBlock = false;
       const checks: LegalPrescreenResult["checks"] = [];
       const missing: string[] = [];
+      const risks: LegalPrescreenResult["risk_alerts"] = [];
 
       if (payload.has_dispute) {
         hardBlock = true;
@@ -839,15 +832,23 @@ export const diachinhApi = {
         checks.push({
           criterion: "Tình trạng tranh chấp đất đai",
           status: "FAIL",
-          detail: "Đang có tranh chấp chưa giải quyết dứt điểm — không đủ điều kiện cấp GCN.",
-          clause: "Điều 137, 138 Luật Đất đai 2024",
+          detail: "Đang có tranh chấp chưa giải quyết dứt điểm — không đủ điều kiện thực hiện thủ tục.",
+          clause: "Điều 45, 137, 138 Luật Đất đai 2024",
+        });
+        risks.push({
+          severity: "CRITICAL",
+          code: "DISPUTE_BLOCK",
+          title_vi: "Đất đang tranh chấp — Nguy cơ đóng băng giao dịch",
+          impact_vi: "VPĐKĐĐ từ chối hồ sơ cho tới khi tranh chấp được giải quyết dứt điểm.",
+          mitigation_vi: "Không đặt cọc trước khi có văn bản xác nhận không tranh chấp của UBND cấp xã.",
+          legal_basis: "Điều 45, 137, 138 Luật Đất đai 2024",
         });
       } else {
         checks.push({
           criterion: "Tình trạng tranh chấp đất đai",
           status: "PASS",
           detail: "Không ghi nhận tranh chấp tại thời điểm sàng lọc.",
-          clause: "Điều 137, 138 Luật Đất đai 2024",
+          clause: "Điều 45, 137, 138 Luật Đất đai 2024",
         });
       }
 
@@ -859,6 +860,14 @@ export const diachinhApi = {
           status: "FAIL",
           detail: "Thuộc diện thu hồi hoặc vướng quy hoạch công cộng/quốc phòng theo Điều 151.",
           clause: "Điều 151 Luật Đất đai 2024",
+        });
+        risks.push({
+          severity: "CRITICAL",
+          code: "PUBLIC_ZONING_CONFLICT",
+          title_vi: "Vướng quy hoạch đất công / thông báo thu hồi đất",
+          impact_vi: "Không đủ điều kiện lên thổ cư, cấp sổ đất ở hoặc xây dựng kiên cố.",
+          mitigation_vi: "Xin trích lục quy hoạch có dấu đỏ tại VPĐKĐĐ trước khi giao dịch.",
+          legal_basis: "Điều 151 Luật Đất đai 2024",
         });
       } else if (payload.public_zoning_overlap_pct > 0 || payload.zoning_land_code === "UNSYNCED") {
         score -= 18;
@@ -890,14 +899,42 @@ export const diachinhApi = {
       const finalScore = Math.max(0, Math.min(100, score));
       const readiness_level = hardBlock || finalScore < 45 ? "RED" : finalScore < 78 || missing.length > 0 ? "AMBER" : "GREEN";
       return {
+        procedure_type: procedureType,
+        procedure_label_vi: "Sàng lọc Pháp lý, Chi phí & Rủi ro (Chế độ ngoại tuyến)",
+        estimated_sla_vi: "10 – 23 ngày làm việc tùy thủ tục (NĐ 101/2024/NĐ-CP)",
         readiness_level,
         readiness_label_vi:
           readiness_level === "RED"
             ? "Rủi ro cao / Vướng quy hoạch hoặc điều kiện pháp lý"
             : readiness_level === "AMBER"
-              ? "Có khả năng cấp sổ — Cần bổ sung hồ sơ & xác minh"
-              : "Đạt chuẩn sàng lọc sơ bộ cấp Giấy chứng nhận",
+              ? "Có khả năng thực hiện — Cần bổ sung hồ sơ & xác minh"
+              : "Đạt chuẩn sàng lọc pháp lý sơ bộ",
         readiness_score: finalScore,
+        executive_summary_vi:
+          "Đang dùng chế độ dự phòng cục bộ do máy chủ FastAPI tạm ngắt kết nối. Kết nối lại Backend để tính đủ bảng dự toán thuế chi tiết theo NĐ 103/2024.",
+        risk_summary: {
+          total_alerts: risks.length,
+          critical_count: risks.filter((r) => r.severity === "CRITICAL").length,
+          high_count: risks.filter((r) => r.severity === "HIGH").length,
+          medium_count: risks.filter((r) => r.severity === "MEDIUM").length,
+        },
+        risk_alerts: risks,
+        cost_estimation: {
+          currency: "VND",
+          has_price_basis: false,
+          price_basis_note_vi: "Kết nối máy chủ FastAPI để tính chi tiết nghĩa vụ tài chính theo NĐ 103/2024.",
+          area_sqm: areaSqm,
+          state_residential_price_used: payload.state_residential_price_vnd_sqm ?? null,
+          state_agri_price_used: payload.state_agri_price_vnd_sqm ?? null,
+          contract_price_used: payload.contract_price_vnd ?? null,
+          total_min_vnd: null,
+          total_max_vnd: null,
+          total_estimated_vnd: null,
+          total_summary_vi: "Kết nối Backend để nhận bảng dự toán VNĐ chi tiết",
+          items: [],
+          province_reference_prices: [],
+        },
+        roadmap_steps: [],
         checks,
         missing_documents: missing,
         statutory_citations: [
@@ -907,9 +944,9 @@ export const diachinhApi = {
             summary: "Điều kiện cấp GCN QSDĐ có giấy tờ hoặc sử dụng ổn định không giấy tờ trước 01/07/2014.",
           },
           {
-            article: "Điều 28 & Điều 31",
-            document: "Nghị định 101/2024/NĐ-CP",
-            summary: "Hồ sơ đăng ký đất đai lần đầu, trích đo địa chính VN-2000 và niêm yết công khai 15 ngày.",
+            article: "Điều 8 – Điều 12",
+            document: "Nghị định 103/2024/NĐ-CP",
+            summary: "Công thức tính tiền sử dụng đất khi lên thổ cư và cấp sổ đỏ lần đầu.",
           },
         ],
         disclaimer:

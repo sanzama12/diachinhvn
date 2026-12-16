@@ -15,6 +15,7 @@ import type {
   FastPlanningLookupResult,
   InspectedPointResult,
   LandUseCodeSpec,
+  LegalPrefillContext,
   LocatedLocalityResult,
   LocationHistoryRecord,
   LocationSuggestionItem,
@@ -109,6 +110,11 @@ interface MapWorkspaceState {
   digitizerPrefillVertices: ParcelVertexVN2000[] | null;
   sendFootprintToDigitizer: (fp: MicroFootprintItem) => void;
   clearDigitizerPrefill: () => void;
+
+  // Send inspected lot/street/parcel context straight to Legal Cost & Risk Calculator
+  legalPrefill: LegalPrefillContext | null;
+  sendContextToLegal: (ctx: LegalPrefillContext) => void;
+  clearLegalPrefill: () => void;
 
   basemapMode: BasemapMode;
   setBasemapMode: (mode: BasemapMode) => void;
@@ -454,6 +460,14 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
       activeTab: "digitizer",
     }),
   clearDigitizerPrefill: () => set({ digitizerPrefillVertices: null }),
+
+  legalPrefill: null,
+  sendContextToLegal: (ctx) =>
+    set({
+      legalPrefill: ctx,
+      activeTab: "legal",
+    }),
+  clearLegalPrefill: () => set({ legalPrefill: null }),
 
   basemapMode: "hybrid",
   setBasemapMode: (basemapMode) => set({ basemapMode }),
