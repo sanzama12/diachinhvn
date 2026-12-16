@@ -421,34 +421,119 @@ export interface MatchedStatePriceSummary {
   official_url: string;
 }
 
+export interface StreetIntersectionItem {
+  street_id: string;
+  street_name: string;
+  road_class_vi: string;
+  lat: number;
+  lng: number;
+  vn2000_x: number;
+  vn2000_y: number;
+}
+
+export interface ConnectedAlleyItem {
+  street_id: string;
+  name: string;
+  estimated_width_m: number;
+  lat: number;
+  lng: number;
+}
+
+export interface StreetAddressPointItem {
+  id: string;
+  house_number: string | null;
+  street_name: string | null;
+  name: string | null;
+  category_vi: string;
+  lat: number;
+  lng: number;
+  vn2000_x: number;
+  vn2000_y: number;
+}
+
+export interface MicroPoiItem {
+  poi_id: string;
+  name: string;
+  category: string;
+  category_vi: string;
+  house_number: string | null;
+  street_name: string | null;
+  lat: number;
+  lng: number;
+  vn2000_x: number;
+  vn2000_y: number;
+}
+
 export interface MicroStreetItem {
   street_id: string;
   name: string;
   is_named?: boolean;
+  highway_type?: string;
   road_class: string;
   road_class_vi: string;
+  measured_width_m?: number | null;
   estimated_width_m: number;
+  width_source?: "OSM_MEASURED" | "CLASS_ESTIMATE";
+  lanes?: number | null;
+  surface_vi?: string | null;
+  oneway_vi?: string | null;
+  maxspeed?: string | null;
+  lit?: boolean | null;
+  sidewalk_vi?: string | null;
+  is_bridge?: boolean;
+  is_tunnel?: boolean;
+  route_ref?: string | null;
+  alt_name?: string | null;
+  old_name?: string | null;
+  segment_count?: number;
   total_length_m: number;
   distance_from_center_m: number;
   center_lat: number;
   center_lng: number;
+  start_wgs84?: [number, number];
+  end_wgs84?: [number, number];
+  start_vn2000?: { x_northing: number; y_easting: number };
+  end_vn2000?: { x_northing: number; y_easting: number };
   bbox?: [number, number, number, number];
   vn2000_center: {
     x_northing: number;
     y_easting: number;
     central_meridian_deg: number;
   };
+  intersections?: StreetIntersectionItem[];
+  connected_alleys?: ConnectedAlleyItem[];
+  address_points?: StreetAddressPointItem[];
+  lot_count?: number;
   segments: [number, number][][];
   matched_state_price: MatchedStatePriceSummary | null;
+}
+
+export interface FootprintEdgeDetail {
+  edge_index: number;
+  from_v: number;
+  to_v: number;
+  length_m: number;
+  azimuth_deg: number;
+  midpoint_wgs84: [number, number];
+  is_frontage: boolean;
 }
 
 export interface MicroFootprintItem {
   footprint_id: string;
   label: string;
+  house_number?: string | null;
+  building_type_vi?: string;
   area_sqm: number;
   perimeter_m: number;
+  frontage_width_m?: number | null;
+  depth_m?: number | null;
+  facing_azimuth_deg?: number | null;
+  facing_direction_vi?: string | null;
+  frontage_midpoint_wgs84?: [number, number] | null;
+  street_snap_point_wgs84?: [number, number] | null;
   vertex_count: number;
   edges_m: number[];
+  edge_details?: FootprintEdgeDetail[];
   height_m?: number;
   levels?: number | null;
   polylabel_wgs84: [number, number];
@@ -483,7 +568,15 @@ export interface MicroExploreResponse {
   lod_tier: string;
   streets: MicroStreetItem[];
   footprints: MicroFootprintItem[];
-  counts: { streets: number; named_streets?: number; footprints: number };
+  pois?: MicroPoiItem[];
+  address_nodes?: StreetAddressPointItem[];
+  counts: {
+    streets: number;
+    named_streets?: number;
+    footprints: number;
+    pois?: number;
+    address_nodes?: number;
+  };
   overpass_available: boolean;
   cache: string;
   source_notice?: string;
@@ -566,15 +659,40 @@ export interface ViewportPlanningLegendCode {
   count: number;
 }
 
+export interface OfficialGovRasterOverlay {
+  layer_id: string;
+  name: string;
+  source_agency: string;
+  legal_document: string;
+  official_url: string;
+  tile_url: string;
+  bounds: [number, number, number, number];
+}
+
+export interface FieldContextObservation {
+  is_official_planning: false;
+  notice_vi: string;
+  road_name: string | null;
+  road_distance_m: number | null;
+  house_number: string | null;
+  ward_name: string | null;
+  address_display: string | null;
+  satellite_surface_vi: string | null;
+}
+
 export interface ViewportPlanningResponse {
   province_code: string;
   province_name: string;
   center: { lat: number; lng: number };
   radius_m: number;
+  has_official_coverage?: boolean;
   zone_count: number;
   official_zone_count: number;
   zones: ViewportPlanningZoneItem[];
+  official_raster_overlay?: OfficialGovRasterOverlay | null;
   legend_codes: ViewportPlanningLegendCode[];
+  official_portal_url?: string;
+  no_official_notice_vi?: string | null;
   cache: string;
   latency_ms: number;
 }
@@ -615,6 +733,8 @@ export interface FastPlanningLookupResult {
   road_distance_m?: number | null;
   ward_name?: string | null;
   nearby_streets?: string[];
+  field_context?: FieldContextObservation | null;
+  official_raster_overlay?: OfficialGovRasterOverlay | null;
   wgs84: { lat: number; lng: number };
   vn2000: {
     x_northing: number;

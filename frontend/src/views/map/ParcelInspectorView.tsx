@@ -113,6 +113,7 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
     setSelectedLandCode,
     sendFootprintToDigitizer,
     setActiveTab,
+    triggerFlyTo,
   } = useMapStore();
 
   const [exploreListMode, setExploreListMode] = useState<"streets" | "footprints">("streets");
@@ -541,9 +542,24 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                                 {st.road_class_vi}
                               </span>
                             </div>
-                            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#475569] tabular-data font-mono">
-                              <span>Rộng ~{st.estimated_width_m}m</span>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[#475569] tabular-data font-mono">
+                              <span>
+                                {st.width_source === "OSM_MEASURED"
+                                  ? `Rộng ${st.measured_width_m}m (Đo)`
+                                  : `Rộng ~${st.estimated_width_m}m`}
+                              </span>
                               <span>Dài {st.total_length_m}m</span>
+                              {st.lanes ? <span className="font-sans text-[#0D2542]">{st.lanes} làn</span> : null}
+                              {st.intersections && st.intersections.length > 0 && (
+                                <span className="font-sans text-[#0284C7] font-semibold">
+                                  {st.intersections.length} giao lộ
+                                </span>
+                              )}
+                              {st.address_points && st.address_points.length > 0 && (
+                                <span className="font-sans text-[#7C3AED] font-semibold">
+                                  {st.address_points.length} địa chỉ
+                                </span>
+                              )}
                               {st.matched_state_price && (
                                 <span className="font-sans font-bold text-[#059669] bg-emerald-50 px-1.5 py-0.5 rounded">
                                   VT1: {formatVnd(st.matched_state_price.vt1_vnd_sqm)}
@@ -630,44 +646,95 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
               </div>
             )}
 
-            {/* A. Selected Micro-Footprint (Individual Lot / Building with Full VN-2000 Vertices & Polylabel!) */}
+            {/* A. Selected Micro-Footprint (Individual Lot / Building with Frontage, Depth, Facing Direction & Edge Rulers!) */}
             {selectedFootprint && (
-              <div className="rounded-2xl border border-[#0EA5E9] bg-white p-4 space-y-3">
+              <div className="rounded-2xl border-[1.5px] border-[#0D2542] bg-white p-4 space-y-3 shadow-[0_3px_0_rgba(13,37,66,0.12)]">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <span className="inline-flex items-center px-2 py-0.5 rounded bg-[#E0F2FE] text-[#0369A1] text-[10px] font-bold">
-                      {selectedFootprint.auto_vt_position.tier} · {selectedFootprint.auto_vt_position.label_vi}
-                    </span>
-                    <h3 className="text-sm font-bold text-[#0C4A6E] mt-1">{selectedFootprint.label}</h3>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#E0F2FE] text-[#0369A1] text-[10px] font-bold">
+                        {selectedFootprint.auto_vt_position.tier} · {selectedFootprint.auto_vt_position.label_vi}
+                      </span>
+                      {selectedFootprint.building_type_vi && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#FFFBE0] border border-[#0D2542]/25 text-[#0D2542] text-[10px] font-bold">
+                          {selectedFootprint.building_type_vi}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-sm font-extrabold text-[#0D2542] mt-1.5">{selectedFootprint.label}</h3>
                     {selectedFootprint.nearest_street_name && (
-                      <p className="text-[11px] text-[#475569]">
-                        Đường gần nhất: <strong>{selectedFootprint.nearest_street_name}</strong> (cách{" "}
-                        {selectedFootprint.distance_to_street_m ?? "?"} m)
+                      <p className="text-[11px] text-[#475569] mt-0.5">
+                        Bám đường: <strong className="text-[#0D2542]">{selectedFootprint.nearest_street_name}</strong>{" "}
+                        (cách tim đường{" "}
+                        <strong className="font-mono text-[#0284C7]">{selectedFootprint.distance_to_street_m ?? "?"} m</strong>)
+                      </p>
+                    )}
+                    {selectedFootprint.facing_direction_vi && (
+                      <p className="text-[11px] text-[#0D2542] mt-0.5 font-semibold">
+                        Hướng mặt tiền: <span className="text-[#0284C7] font-extrabold">{selectedFootprint.facing_direction_vi}</span>{" "}
+                        <span className="font-mono text-[10px] text-[#64748B]">
+                          (góc phương vị {selectedFootprint.facing_azimuth_deg}°)
+                        </span>
                       </p>
                     )}
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 tabular-data text-center">
-                  <div className="rounded-xl bg-[#F0F9FF] p-2">
-                    <div className="text-[10px] text-[#475569]">Diện tích</div>
-                    <div className="text-xs font-bold text-[#0C4A6E]">{selectedFootprint.area_sqm} m²</div>
+                {/* 4-Metric Precision Lot Geometry Grid */}
+                <div className="grid grid-cols-2 gap-2 tabular-data">
+                  <div className="rounded-xl bg-[#F0F9FF] border border-[#BAE6FD] p-2.5">
+                    <div className="text-[10px] text-[#475569]">Diện tích sàn / lô</div>
+                    <div className="text-xs font-extrabold text-[#0D2542] font-mono">{selectedFootprint.area_sqm} m²</div>
                   </div>
-                  <div className="rounded-xl bg-[#F0F9FF] p-2">
-                    <div className="text-[10px] text-[#475569]">Chu vi</div>
-                    <div className="text-xs font-bold text-[#0C4A6E]">{selectedFootprint.perimeter_m} m</div>
+                  <div className="rounded-xl bg-[#FFFBE0] border border-[#0D2542]/30 p-2.5">
+                    <div className="text-[10px] text-[#475569]">Cạnh mặt tiền (MT)</div>
+                    <div className="text-xs font-extrabold text-[#0D2542] font-mono">
+                      {selectedFootprint.frontage_width_m ? `${selectedFootprint.frontage_width_m.toFixed(2)} m` : "—"}
+                    </div>
                   </div>
-                  <div className="rounded-xl bg-[#F0F9FF] p-2">
-                    <div className="text-[10px] text-[#475569]">Bán kính nội tiếp</div>
-                    <div className="text-xs font-bold text-[#0C4A6E]">{selectedFootprint.inscribed_radius_m} m</div>
+                  <div className="rounded-xl bg-[#F0F9FF] border border-[#BAE6FD] p-2.5">
+                    <div className="text-[10px] text-[#475569]">Chiều sâu thực tế</div>
+                    <div className="text-xs font-extrabold text-[#0D2542] font-mono">
+                      {selectedFootprint.depth_m ? `${selectedFootprint.depth_m.toFixed(2)} m` : "—"}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-[#F0F9FF] border border-[#BAE6FD] p-2.5">
+                    <div className="text-[10px] text-[#475569]">Chu vi / Quy mô</div>
+                    <div className="text-xs font-extrabold text-[#0D2542] font-mono">
+                      {selectedFootprint.perimeter_m} m
+                      {selectedFootprint.levels ? ` · ${selectedFootprint.levels} tầng` : ""}
+                    </div>
                   </div>
                 </div>
 
-                {/* Edges */}
-                <div className="text-[11px] text-[#334155]">
-                  <span className="font-semibold text-[#0C4A6E]">Kích thước các cạnh (m): </span>
-                  <span className="font-mono tabular-data">{selectedFootprint.edges_m.join(" × ")} m</span>
-                </div>
+                {/* Per-Edge Breakdown (matched 1:1 with edge labels drawn on map!) */}
+                {selectedFootprint.edge_details && selectedFootprint.edge_details.length > 0 ? (
+                  <div className="rounded-xl border border-[#BAE6FD] bg-[#F8FCFF] p-2.5 space-y-1.5">
+                    <div className="text-[10.5px] font-extrabold text-[#0D2542]">
+                      Kích thước từng cạnh (đang hiển thị trực tiếp trên bản đồ):
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedFootprint.edge_details.map((ed) => (
+                        <span
+                          key={ed.edge_index}
+                          className={`px-2 py-0.5 rounded-md font-mono text-[10.5px] tabular-data border ${
+                            ed.is_frontage
+                              ? "bg-[#FFF6BC] border-[#0D2542] text-[#0D2542] font-extrabold"
+                              : "bg-white border-[#BAE6FD] text-[#334155] font-semibold"
+                          }`}
+                        >
+                          {ed.is_frontage ? "★ MT " : `C${ed.from_v}-${ed.to_v}: `}
+                          {ed.length_m.toFixed(2)}m
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-[#334155]">
+                    <span className="font-semibold text-[#0C4A6E]">Kích thước các cạnh (m): </span>
+                    <span className="font-mono tabular-data">{selectedFootprint.edges_m.join(" × ")} m</span>
+                  </div>
+                )}
 
                 {/* Exact VN-2000 Corners Table */}
                 <div className="border border-[#BAE6FD] rounded-xl overflow-hidden">
@@ -730,15 +797,35 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
               </div>
             )}
 
-            {/* B. Selected Street Card */}
+            {/* B. Hyper-Detailed Selected Street Card (Real OSM Specs, Endpoints, Intersections, Alleys & House Numbers!) */}
             {selectedStreet && !selectedFootprint && (
-              <div className="rounded-2xl border border-[#0EA5E9] bg-white p-4 space-y-3">
+              <div className="rounded-2xl border-[1.5px] border-[#0D2542] bg-white p-4 space-y-3 shadow-[0_3px_0_rgba(13,37,66,0.12)]">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <span className="inline-flex items-center px-2 py-0.5 rounded bg-[#E0F2FE] text-[#0369A1] text-[10px] font-bold">
-                      {selectedStreet.road_class_vi}
-                    </span>
-                    <h3 className="text-base font-bold text-[#0C4A6E] mt-1">{selectedStreet.name}</h3>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#E0F2FE] text-[#0369A1] text-[10px] font-bold">
+                        {selectedStreet.road_class_vi}
+                      </span>
+                      {selectedStreet.route_ref && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#FFF6BC] border border-[#0D2542] text-[#0D2542] font-mono text-[10px] font-extrabold">
+                          {selectedStreet.route_ref}
+                        </span>
+                      )}
+                      {selectedStreet.is_bridge && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9.5px] font-bold">Cầu</span>
+                      )}
+                      {selectedStreet.is_tunnel && (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 text-[9.5px] font-bold">Hầm</span>
+                      )}
+                    </div>
+                    <h3 className="text-base font-extrabold text-[#0D2542] mt-1">{selectedStreet.name}</h3>
+                    {(selectedStreet.old_name || selectedStreet.alt_name) && (
+                      <div className="text-[10.5px] text-[#475569]">
+                        {selectedStreet.old_name ? `Tên cũ: ${selectedStreet.old_name}` : ""}
+                        {selectedStreet.old_name && selectedStreet.alt_name ? " · " : ""}
+                        {selectedStreet.alt_name ? `Tên gọi khác: ${selectedStreet.alt_name}` : ""}
+                      </div>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -772,27 +859,171 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                   </button>
                 </div>
 
+                {/* Real Physical Road Specifications (Zero Fabrication — transparently labels OSM measured vs unknown) */}
                 <div className="grid grid-cols-2 gap-2 tabular-data text-xs">
-                  <div className="rounded-xl bg-[#F0F9FF] p-2.5">
-                    <div className="text-[10px] text-[#475569]">Độ rộng ước tính</div>
-                    <div className="font-bold text-[#0C4A6E] font-mono">~{selectedStreet.estimated_width_m} m</div>
+                  <div className="rounded-xl bg-[#F0F9FF] border border-[#BAE6FD] p-2.5">
+                    <div className="text-[10px] text-[#475569]">
+                      {selectedStreet.width_source === "OSM_MEASURED"
+                        ? "Bề rộng (Đo thực tế OSM)"
+                        : "Bề rộng (Ước lượng cấp đường)"}
+                    </div>
+                    <div className="font-extrabold text-[#0D2542] font-mono">
+                      {selectedStreet.width_source === "OSM_MEASURED"
+                        ? `${selectedStreet.measured_width_m} m`
+                        : `~${selectedStreet.estimated_width_m} m`}
+                    </div>
                   </div>
-                  <div className="rounded-xl bg-[#F0F9FF] p-2.5">
+                  <div className="rounded-xl bg-[#F0F9FF] border border-[#BAE6FD] p-2.5">
                     <div className="text-[10px] text-[#475569]">Chiều dài đoạn quét</div>
-                    <div className="font-bold text-[#0C4A6E] font-mono">{selectedStreet.total_length_m} m</div>
+                    <div className="font-extrabold text-[#0D2542] font-mono">
+                      {selectedStreet.total_length_m} m
+                      {selectedStreet.segment_count && selectedStreet.segment_count > 1
+                        ? ` (${selectedStreet.segment_count} đoạn)`
+                        : ""}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-[#F8FCFF] border border-[#E0F2FE] p-2">
+                    <div className="text-[10px] text-[#64748B]">Mặt đường &amp; Làn xe</div>
+                    <div className="text-[11px] font-bold text-[#0D2542]">
+                      {selectedStreet.surface_vi || "Chưa có dữ liệu"}
+                      {selectedStreet.lanes ? ` · ${selectedStreet.lanes} làn` : ""}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-[#F8FCFF] border border-[#E0F2FE] p-2">
+                    <div className="text-[10px] text-[#64748B]">Lưu thông &amp; Hạ tầng</div>
+                    <div className="text-[11px] font-bold text-[#0D2542]">
+                      {selectedStreet.oneway_vi || "Chưa ghi nhận"}
+                      {selectedStreet.maxspeed ? ` · ${selectedStreet.maxspeed}` : ""}
+                      {selectedStreet.sidewalk_vi ? ` · ${selectedStreet.sidewalk_vi}` : ""}
+                      {selectedStreet.lit === true ? " · Có đèn" : ""}
+                    </div>
                   </div>
                 </div>
 
+                {/* Exact VN-2000 Start -> Center -> End Coordinates */}
                 <div className="rounded-xl bg-[#F8FCFF] border border-[#BAE6FD] p-3 text-[11px] font-mono tabular-data space-y-1">
-                  <div>
-                    <strong className="text-[#0C4A6E]">Tâm VN-2000 ({selectedStreet.vn2000_center.central_meridian_deg}°):</strong>{" "}
-                    X {selectedStreet.vn2000_center.x_northing} · Y {selectedStreet.vn2000_center.y_easting}
+                  <div className="flex items-center justify-between">
+                    <strong className="text-[#0D2542] font-sans">
+                      Tọa độ tuyến VN-2000 ({selectedStreet.vn2000_center.central_meridian_deg}°)
+                    </strong>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyText(
+                          `${selectedStreet.vn2000_center.x_northing.toFixed(2)} ${selectedStreet.vn2000_center.y_easting.toFixed(2)}`,
+                          "st-vn"
+                        )
+                      }
+                      className="inline-flex items-center gap-1 text-[10px] font-sans font-bold text-[#0284C7] hover:underline cursor-pointer"
+                    >
+                      {copiedKey === "st-vn" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      {copiedKey === "st-vn" ? "Đã chép" : "Chép tâm"}
+                    </button>
                   </div>
-                  <div>
-                    <strong className="text-[#0C4A6E]">WGS-84:</strong> {selectedStreet.center_lat},{" "}
-                    {selectedStreet.center_lng}
+                  {selectedStreet.start_vn2000 && (
+                    <div className="text-[10.5px] text-[#059669]">
+                      ● Đầu: X {selectedStreet.start_vn2000.x_northing} · Y {selectedStreet.start_vn2000.y_easting}
+                    </div>
+                  )}
+                  <div className="text-[#0D2542] font-bold">
+                    ◆ Giữa: X {selectedStreet.vn2000_center.x_northing} · Y {selectedStreet.vn2000_center.y_easting}
+                  </div>
+                  {selectedStreet.end_vn2000 && (
+                    <div className="text-[10.5px] text-[#DC2626]">
+                      ● Cuối: X {selectedStreet.end_vn2000.x_northing} · Y {selectedStreet.end_vn2000.y_easting}
+                    </div>
+                  )}
+                  <div className="text-[10px] text-[#64748B]">
+                    WGS-84 tâm: {selectedStreet.center_lat}, {selectedStreet.center_lng}
+                    {typeof selectedStreet.lot_count === "number" && selectedStreet.lot_count > 0
+                      ? ` · ${selectedStreet.lot_count} công trình bám mặt đường`
+                      : ""}
                   </div>
                 </div>
+
+                {/* Exact Real Intersections (Ngã tư / Đường cắt ngang) */}
+                {selectedStreet.intersections && selectedStreet.intersections.length > 0 && (
+                  <div className="rounded-xl border border-[#BAE6FD] bg-white p-2.5 space-y-1.5">
+                    <div className="text-[11px] font-extrabold text-[#0D2542]">
+                      Giao lộ / Đường cắt ngang ({selectedStreet.intersections.length})
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedStreet.intersections.map((ix) => (
+                        <button
+                          key={`${ix.street_id}-${ix.lat}`}
+                          type="button"
+                          onClick={() => {
+                            triggerFlyTo(ix.lng, ix.lat, 19, null);
+                            firePlanningCheck(ix.lat, ix.lng, selectedProvince.province_code);
+                          }}
+                          title={`Phóng tới ngã giao với ${ix.street_name} (VN-2000: ${ix.vn2000_x}, ${ix.vn2000_y})`}
+                          className="px-2 py-1 rounded-full bg-[#EFF8FF] hover:bg-[#FFF6BC] border border-[#0D2542]/25 text-[10.5px] font-bold text-[#0D2542] cursor-pointer transition-colors"
+                        >
+                          ✕ {ix.street_name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Connected Alleys (Hẻm / Ngõ rẽ trực tiếp từ tuyến đường này) */}
+                {selectedStreet.connected_alleys && selectedStreet.connected_alleys.length > 0 && (
+                  <div className="rounded-xl border border-amber-200 bg-[#FFFDF2] p-2.5 space-y-1.5">
+                    <div className="text-[11px] font-extrabold text-[#0D2542]">
+                      Hẻm / Ngõ rẽ từ đường này ({selectedStreet.connected_alleys.length})
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedStreet.connected_alleys.map((al) => (
+                        <button
+                          key={al.street_id}
+                          type="button"
+                          onClick={() => {
+                            const found = microExplore?.streets?.find((s) => s.street_id === al.street_id);
+                            if (found) handlePickStreet(found);
+                            else triggerFlyTo(al.lng, al.lat, 19, null);
+                          }}
+                          className="px-2 py-0.5 rounded-full bg-white hover:bg-[#FFF6BC] border border-amber-300 text-[10.5px] font-semibold text-[#78350F] cursor-pointer"
+                        >
+                          ↳ {al.name} (~{al.estimated_width_m}m)
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Real House Numbers & POIs Along This Exact Street! */}
+                {selectedStreet.address_points && selectedStreet.address_points.length > 0 && (
+                  <div className="rounded-xl border border-[#BAE6FD] bg-white overflow-hidden">
+                    <div className="px-3 py-1.5 bg-[#EFF8FF] border-b border-[#BAE6FD] text-[11px] font-extrabold text-[#0D2542]">
+                      Số nhà &amp; Công trình bám đường này ({selectedStreet.address_points.length})
+                    </div>
+                    <div className="max-h-[190px] overflow-y-auto divide-y divide-[#EBF5FB]">
+                      {selectedStreet.address_points.map((ap) => (
+                        <button
+                          key={ap.id}
+                          type="button"
+                          onClick={() => {
+                            triggerFlyTo(ap.lng, ap.lat, 20, null);
+                            firePlanningCheck(ap.lat, ap.lng, selectedProvince.province_code);
+                          }}
+                          className="w-full px-3 py-2 text-left hover:bg-[#FFFBE0] flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[11.5px] font-bold text-[#0D2542] truncate">
+                              {ap.house_number ? `Số ${ap.house_number}` : ""}
+                              {ap.house_number && ap.name ? " · " : ""}
+                              {ap.name || (ap.house_number ? selectedStreet.name : "Điểm địa chỉ")}
+                            </div>
+                            <div className="text-[10px] text-[#64748B] font-mono tabular-data">
+                              {ap.category_vi} · X {ap.vn2000_x} · Y {ap.vn2000_y}
+                            </div>
+                          </div>
+                          <span className="shrink-0 text-[10px] font-bold text-[#0284C7]">Z20 →</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {selectedStreet.matched_state_price ? (
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs space-y-1.5">
@@ -1086,8 +1317,8 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                       <Zap className="w-4 h-4" />
                     )}
                     {isCheckingPlanning
-                      ? "Đang tra đồng thời 5 nguồn live..."
-                      : "Tra quy hoạch Đa nguồn (5 nguồn live) ⚡"}
+                      ? "Đang kiểm tra nguồn quy hoạch chính thức..."
+                      : "Soi Quy hoạch Chính thức (Chuẩn — Không chế) ⚡"}
                   </button>
                 )}
               </div>
@@ -1254,6 +1485,28 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                         )}
 
                         <ProvenanceCard source={fastPlanningResult.primary_zone} />
+                      </div>
+                    )}
+
+                    {/* Clearly Separated Field Observation Box (NEVER presented as Official Zoning!) */}
+                    {fastPlanningResult.field_context && !fastPlanningResult.is_official_public_data && (
+                      <div className="rounded-xl border border-slate-200 bg-white p-2.5 space-y-1 text-[11px]">
+                        <div className="font-extrabold text-[#334155]">
+                          Hiện trạng thực địa tham khảo (KHÔNG phải Quy hoạch)
+                        </div>
+                        {fastPlanningResult.field_context.satellite_surface_vi && (
+                          <div className="text-[#475569]">
+                            Bề mặt vệ tinh 10m:{" "}
+                            <strong className="text-[#0D2542]">
+                              {fastPlanningResult.field_context.satellite_surface_vi}
+                            </strong>
+                          </div>
+                        )}
+                        {fastPlanningResult.field_context.address_display && (
+                          <div className="text-[10.5px] text-[#64748B] leading-snug">
+                            {fastPlanningResult.field_context.address_display}
+                          </div>
+                        )}
                       </div>
                     )}
 

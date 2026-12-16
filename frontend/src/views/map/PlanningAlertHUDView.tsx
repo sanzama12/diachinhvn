@@ -59,6 +59,8 @@ export function PlanningAlertHUD() {
     road_name,
     road_distance_m,
     ward_name,
+    field_context,
+    official_raster_overlay,
     vn2000,
     sources_checked,
     matched_source_count,
@@ -86,12 +88,12 @@ export function PlanningAlertHUD() {
         : "bg-[#059669] text-white";
 
   const headlineLabel = isAcquisition
-    ? "BÁO ĐỘNG ĐỎ · ĐẤT CÔNG / QUY HOẠCH THU HỒI"
+    ? "BÁO ĐỘNG ĐỎ · ĐẤT CÔNG / QUY HOẠCH THU HỒI (CHÍNH THỨC)"
     : isUnpublished
-      ? "BÁO ĐỘNG · CHƯA CÓ DỮ LIỆU QUY HOẠCH CÔNG KHAI"
+      ? "CHƯA CÓ QUY HOẠCH CHÍNH THỨC · TUYỆT ĐỐI KHÔNG CHẾ"
       : isMultiSource
-        ? `TRA ĐA NGUỒN (${matched_source_count ?? 0}/${total_sources_checked ?? 5} NGUỒN KHỚP) · CHƯA CÓ QĐ TỈNH`
-        : "QUY HOẠCH CHÍNH THỨC NHÀ NƯỚC (TT 08/2024)";
+        ? `TRA ĐA NGUỒN (${matched_source_count ?? 0}/${total_sources_checked ?? 5} NGUỒN KHỚP)`
+        : "QUY HOẠCH CHÍNH THỨC NHÀ NƯỚC (ĐÃ XÁC THỰC)";
 
   return (
     <div
@@ -185,7 +187,7 @@ export function PlanningAlertHUD() {
           </div>
         )}
 
-        {/* Case 3: Unpublished / Not In Official Published State Data Alert */}
+        {/* Case 3: Unpublished / Not In Official Published State Data Alert (STRICT ZERO-HALLUCINATION) */}
         {isUnpublished && unpublished_alert && (
           <div className="space-y-1.5">
             <div className="flex items-start gap-2">
@@ -195,10 +197,21 @@ export function PlanningAlertHUD() {
                 <span className="font-mono tabular-data">
                   X {vn2000.x_northing.toFixed(0)} · Y {vn2000.y_easting.toFixed(0)}
                 </span>
-                ) — <strong>KHÔNG nằm trong dữ liệu quy hoạch công khai của Nhà nước</strong> đã đồng bộ. Có thể khu
-                vực chưa số hóa công khai, đang điều chỉnh hoặc thuộc diện hạn chế.
+                ) — <strong>chưa có lớp API quy hoạch công khai của Nhà nước</strong>. Hệ thống{" "}
+                <strong>KHÔNG tự chế màu/mã quy hoạch</strong> từ OSM hay ảnh vệ tinh.
               </p>
             </div>
+            {official_raster_overlay && (
+              <div className="rounded-lg bg-emerald-50 border border-emerald-300 px-2.5 py-1 text-[10.5px] font-bold text-[#065F46]">
+                ✓ Đang hiển thị lớp ảnh bản đồ quy hoạch gốc: {official_raster_overlay.source_agency}
+              </div>
+            )}
+            {field_context?.satellite_surface_vi && (
+              <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1 text-[10.5px] text-[#334155]">
+                <span className="font-bold text-[#0D2542]">Hiện trạng thực địa (KHÔNG phải Quy hoạch):</span>{" "}
+                {field_context.satellite_surface_vi}
+              </div>
+            )}
           </div>
         )}
 
@@ -209,14 +222,12 @@ export function PlanningAlertHUD() {
               const ok = src.status === "MATCHED";
               const shortTitle =
                 src.source_id === "official_db_ram"
-                  ? "Kho QĐ"
+                  ? "Kho QĐ UBND"
                   : src.source_id === "hcm_stnmt_geoserver"
-                    ? "Sở TN&MT"
-                    : src.source_id === "osm_vector_landuse"
-                      ? "OSM Vector"
-                      : src.source_id === "nominatim_reverse_z18"
-                        ? "Đô thị/Xã"
-                        : "Sentinel-2 10m";
+                    ? "Sở TN&MT HCM"
+                    : src.source_id === "dongnai_gov_arcgis"
+                      ? "GIS Đồng Nai"
+                      : src.source_name;
               return (
                 <span
                   key={src.source_id}

@@ -81,6 +81,8 @@ interface MapWorkspaceState {
   setShowMicroStreets: (v: boolean) => void;
   showStreetLabels: boolean;
   setShowStreetLabels: (v: boolean) => void;
+  showMicroDetails: boolean;
+  setShowMicroDetails: (v: boolean) => void;
   showMicroFootprints: boolean;
   setShowMicroFootprints: (v: boolean) => void;
 
@@ -376,6 +378,8 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
   setShowMicroStreets: (showMicroStreets) => set({ showMicroStreets }),
   showStreetLabels: true,
   setShowStreetLabels: (showStreetLabels) => set({ showStreetLabels }),
+  showMicroDetails: true,
+  setShowMicroDetails: (showMicroDetails) => set({ showMicroDetails }),
   showMicroFootprints: true,
   setShowMicroFootprints: (showMicroFootprints) => set({ showMicroFootprints }),
 

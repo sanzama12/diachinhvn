@@ -60,6 +60,8 @@ export function FloatingMapControls() {
     setShowMicroStreets,
     showStreetLabels,
     setShowStreetLabels,
+    showMicroDetails,
+    setShowMicroDetails,
     showMicroFootprints,
     setShowMicroFootprints,
     microExplore,
@@ -319,6 +321,19 @@ export function FloatingMapControls() {
 
             <label className="flex items-center justify-between px-3 py-2 rounded-xl border border-[#E0F2FE] bg-[#F8FCFF] text-xs cursor-pointer">
               <span className="font-semibold text-[#0C4A6E] inline-flex items-center gap-2">
+                <MapIcon className="w-3.5 h-3.5 text-[#7C3AED]" />
+                Số nhà (Z18+) &amp; Tiện ích quanh đường
+              </span>
+              <input
+                type="checkbox"
+                checked={showMicroDetails}
+                onChange={(e) => setShowMicroDetails(e.target.checked)}
+                className="w-4 h-4 accent-[#7C3AED]"
+              />
+            </label>
+
+            <label className="flex items-center justify-between px-3 py-2 rounded-xl border border-[#E0F2FE] bg-[#F8FCFF] text-xs cursor-pointer">
+              <span className="font-semibold text-[#0C4A6E] inline-flex items-center gap-2">
                 <Building2 className="w-3.5 h-3.5 text-[#0EA5E9]" />
                 Lô / Công trình nhỏ (Polylabel)
               </span>
@@ -502,12 +517,16 @@ export function FloatingMapControls() {
               <span className="inline-flex items-center gap-1.5">
                 {isLoadingViewportPlanning ? (
                   <Loader2 className="w-3 h-3 animate-spin text-[#0284C7]" />
-                ) : (
+                ) : viewportPlanning?.has_official_coverage ? (
                   <span className="w-2 h-2 rounded-full bg-[#059669]" />
+                ) : (
+                  <span className="w-2 h-2 rounded-full bg-[#D97706]" />
                 )}
-                QUY HOẠCH RÕ ({planningOpacity}%)
+                {viewportPlanning?.has_official_coverage
+                  ? `QH CHÍNH THỨC (${planningOpacity}%)`
+                  : "QUY HOẠCH CHUẨN (KHÔNG CHẾ)"}
                 {viewportPlanning && viewportPlanning.zone_count > 0 && (
-                  <span className="font-mono text-[9.5px] text-[#0284C7]">· {viewportPlanning.zone_count} vùng</span>
+                  <span className="font-mono text-[9.5px] text-[#059669]">· {viewportPlanning.zone_count} ô NN</span>
                 )}
               </span>
               {legendExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
@@ -560,6 +579,25 @@ export function FloatingMapControls() {
                         : ""}
                   </button>
                 </div>
+
+                {/* Strict Zero-Hallucination Official Coverage Banner */}
+                {viewportPlanning?.official_raster_overlay ? (
+                  <div className="rounded-lg bg-emerald-50 border border-emerald-300 px-2 py-1 text-[10px] font-bold text-[#065F46] leading-snug">
+                    ✓ Đang phủ bản đồ chính thức: {viewportPlanning.official_raster_overlay.source_agency}
+                  </div>
+                ) : viewportPlanning && !viewportPlanning.has_official_coverage ? (
+                  <div className="rounded-lg bg-amber-50 border border-amber-300 px-2 py-1 text-[10px] font-semibold text-[#92400E] leading-snug">
+                    Chưa có API quy hoạch gốc Nhà nước tại vùng này — hệ thống không tô màu giả.{" "}
+                    <a
+                      href={viewportPlanning.official_portal_url || selectedProvince.official_portal_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline font-extrabold text-[#0D2542]"
+                    >
+                      Mở Cổng {selectedProvince.short_name}
+                    </a>
+                  </div>
+                ) : null}
 
                 {/* Live Thông tư 08/2024 Swatches */}
                 <div className="flex flex-wrap gap-1">

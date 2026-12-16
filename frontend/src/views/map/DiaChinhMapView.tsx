@@ -111,6 +111,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     showParcelLayer,
     showMicroStreets,
     showStreetLabels,
+    showMicroDetails,
     showMicroFootprints,
     showHeatmapLayer,
     customOverlays,
@@ -246,8 +247,14 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
           "heat-src": { type: "geojson", data: EMPTY_FC },
           "streets-src": { type: "geojson", data: EMPTY_FC },
           "selected-street-src": { type: "geojson", data: EMPTY_FC },
+          "selected-street-intersections-src": { type: "geojson", data: EMPTY_FC },
+          "selected-street-endpoints-src": { type: "geojson", data: EMPTY_FC },
+          "address-nodes-src": { type: "geojson", data: EMPTY_FC },
+          "pois-src": { type: "geojson", data: EMPTY_FC },
           "footprints-src": { type: "geojson", data: EMPTY_FC },
           "selected-footprint-src": { type: "geojson", data: EMPTY_FC },
+          "selected-lot-frontage-src": { type: "geojson", data: EMPTY_FC },
+          "selected-lot-connector-src": { type: "geojson", data: EMPTY_FC },
           "parcel-src": { type: "geojson", data: EMPTY_FC },
           "parcel-corners-src": { type: "geojson", data: EMPTY_FC },
           "focus-pin-src": { type: "geojson", data: EMPTY_FC },
@@ -404,7 +411,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             source: "heat-src",
             paint: { "line-color": "#FFFFFF", "line-width": 1.2 },
           },
-          // Live Micro-Streets & Alleys
+          // Live Micro-Streets & Alleys (Clear Road-Class Hierarchy!)
           {
             id: "streets-casing",
             type: "line",
@@ -412,8 +419,20 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             layout: { "line-cap": "round", "line-join": "round" },
             paint: {
               "line-color": "#0D2542",
-              "line-width": ["case", ["==", ["get", "road_class"], "ALLEY"], 4, 6.2],
-              "line-opacity": 0.5,
+              "line-width": [
+                "match",
+                ["get", "road_class"],
+                "PRIMARY",
+                7.2,
+                "SECONDARY",
+                6.2,
+                "TERTIARY",
+                5.4,
+                "RESIDENTIAL",
+                4.6,
+                3.4,
+              ],
+              "line-opacity": 0.45,
             },
           },
           {
@@ -422,25 +441,89 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             source: "streets-src",
             layout: { "line-cap": "round", "line-join": "round" },
             paint: {
-              "line-color": ["case", ["==", ["get", "road_class"], "ALLEY"], "#FFF6BC", "#7DD3FC"],
-              "line-width": ["case", ["==", ["get", "road_class"], "ALLEY"], 2.4, 3.8],
-              "line-opacity": 0.94,
+              "line-color": [
+                "match",
+                ["get", "road_class"],
+                "PRIMARY",
+                "#F59E0B",
+                "SECONDARY",
+                "#0EA5E9",
+                "TERTIARY",
+                "#38BDF8",
+                "RESIDENTIAL",
+                "#7DD3FC",
+                "#FEF08A",
+              ],
+              "line-width": [
+                "match",
+                ["get", "road_class"],
+                "PRIMARY",
+                4.6,
+                "SECONDARY",
+                3.8,
+                "TERTIARY",
+                3.2,
+                "RESIDENTIAL",
+                2.6,
+                1.9,
+              ],
+              "line-opacity": 0.92,
             },
           },
-          // Selected Glowing Street
+          // Selected Glowing Street + Intersections + Endpoints
           {
             id: "selected-street-casing",
             type: "line",
             source: "selected-street-src",
             layout: { "line-cap": "round", "line-join": "round" },
-            paint: { "line-color": "#FFFFFF", "line-width": 9.5, "line-opacity": 0.96 },
+            paint: { "line-color": "#FFFFFF", "line-width": 10, "line-opacity": 0.96 },
           },
           {
             id: "selected-street-line",
             type: "line",
             source: "selected-street-src",
             layout: { "line-cap": "round", "line-join": "round" },
-            paint: { "line-color": "#0EA5E9", "line-width": 5.5, "line-opacity": 1 },
+            paint: { "line-color": "#0284C7", "line-width": 5.8, "line-opacity": 1 },
+          },
+          {
+            id: "selected-street-intersections",
+            type: "circle",
+            source: "selected-street-intersections-src",
+            paint: {
+              "circle-radius": 5.5,
+              "circle-color": "#FFF6BC",
+              "circle-stroke-color": "#0D2542",
+              "circle-stroke-width": 2,
+            },
+          },
+          {
+            id: "selected-street-intersection-labels",
+            type: "symbol",
+            source: "selected-street-intersections-src",
+            layout: {
+              "text-field": ["concat", "Giao ", ["get", "street_name"]],
+              "text-font": ["Noto Sans Bold"],
+              "text-size": 10.5,
+              "text-offset": [0, 1.3],
+              "text-anchor": "top",
+              "text-allow-overlap": false,
+            },
+            paint: {
+              "text-color": "#0D2542",
+              "text-halo-color": "#FFFBE0",
+              "text-halo-width": 2.2,
+            },
+          },
+          {
+            id: "selected-street-endpoints",
+            type: "circle",
+            source: "selected-street-endpoints-src",
+            paint: {
+              "circle-radius": 6.5,
+              "circle-color": ["case", ["==", ["get", "kind"], "start"], "#10B981", "#EF4444"],
+              "circle-stroke-color": "#FFFFFF",
+              "circle-stroke-width": 2.2,
+            },
           },
           // 60FPS WebGL Curved Vietnamese Street & Alley Names drawn directly along every named road!
           {
@@ -483,6 +566,74 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
               "text-color": "#0D2542",
               "text-halo-color": "#FFF6BC",
               "text-halo-width": 3.0,
+            },
+          },
+          // Real House Numbers (`addr:housenumber`) visible at close micro scale (Z >= 17.5)
+          {
+            id: "address-numbers-labels",
+            type: "symbol",
+            source: "address-nodes-src",
+            minzoom: 17.5,
+            layout: {
+              "text-field": ["get", "house_number"],
+              "text-font": ["Noto Sans Bold"],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 17.5, 9.5, 19.5, 11.5],
+              "text-padding": 2,
+              "text-allow-overlap": false,
+            },
+            paint: {
+              "text-color": "#1E3A8A",
+              "text-halo-color": "#FFFFFF",
+              "text-halo-width": 2.0,
+            },
+          },
+          // Real Local POIs (Schools, Hospitals, Markets, UBND, Parks) at Z >= 16
+          {
+            id: "pois-circles",
+            type: "circle",
+            source: "pois-src",
+            minzoom: 16,
+            paint: {
+              "circle-radius": 4.2,
+              "circle-color": [
+                "match",
+                ["get", "category"],
+                "EDUCATION",
+                "#2563EB",
+                "HEALTH",
+                "#DC2626",
+                "GOV",
+                "#7C3AED",
+                "MARKET",
+                "#EA580C",
+                "PARK",
+                "#16A34A",
+                "BANK",
+                "#0891B2",
+                "#0D2542",
+              ],
+              "circle-stroke-color": "#FFFFFF",
+              "circle-stroke-width": 1.6,
+            },
+          },
+          {
+            id: "pois-labels",
+            type: "symbol",
+            source: "pois-src",
+            minzoom: 16.8,
+            layout: {
+              "text-field": ["get", "name"],
+              "text-font": ["Noto Sans Bold"],
+              "text-size": 10.5,
+              "text-offset": [0, 0.9],
+              "text-anchor": "top",
+              "text-max-width": 10,
+              "text-allow-overlap": false,
+            },
+            paint: {
+              "text-color": "#0F172A",
+              "text-halo-color": "#FFFFFF",
+              "text-halo-width": 1.8,
             },
           },
           // 2D Footprints
@@ -546,6 +697,20 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             type: "line",
             source: "selected-footprint-src",
             paint: { "line-color": "#0D2542", "line-width": 2.8 },
+          },
+          // Selected Lot Frontage Edge Highlight (Gold) & Frontage-to-Street Distance Ruler
+          {
+            id: "selected-lot-frontage-line",
+            type: "line",
+            source: "selected-lot-frontage-src",
+            layout: { "line-cap": "round" },
+            paint: { "line-color": "#F59E0B", "line-width": 5.2, "line-opacity": 1 },
+          },
+          {
+            id: "selected-lot-connector-line",
+            type: "line",
+            source: "selected-lot-connector-src",
+            paint: { "line-color": "#0284C7", "line-width": 2.6, "line-dasharray": [2, 1.5] },
           },
           // Active Digitized VN-2000 Parcel (2D + 3D elevated slab)
           {
@@ -683,8 +848,8 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             });
         }
 
-        // Auto-load full named streets & footprints at street-level zoom (>= 15) without manual button click!
-        if (z >= 15 && st.showMicroStreets) {
+        // Auto-load full named streets, intersections, house numbers & lots at zoom >= 14.5!
+        if (z >= 14.5 && st.showMicroStreets) {
           const refCenter = st.microExplore?.center || lastAutoMicroCenterRef.current;
           const movedM = refCenter
             ? haversineDistanceMeters(refCenter.lat, refCenter.lng, c.lat, c.lng)
@@ -959,6 +1124,42 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     else map.once("load", sync);
   }, [customOverlays, showPlanningLayer, planningOpacity, canSeePlanning]);
 
+  // 6b. Verified Live Official `.gov.vn` Raster Planning Overlay (e.g., gis.dongnai.gov.vn)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const govOverlay = viewportPlanning?.official_raster_overlay || fastPlanningResult?.official_raster_overlay || null;
+    const syncGovRaster = () => {
+      if (map.getLayer("gov-official-raster-layer")) map.removeLayer("gov-official-raster-layer");
+      if (map.getSource("gov-official-raster-src")) map.removeSource("gov-official-raster-src");
+      if (!canSeePlanning || !showPlanningLayer || !govOverlay?.tile_url) return;
+      map.addSource("gov-official-raster-src", {
+        type: "raster",
+        tiles: [govOverlay.tile_url],
+        tileSize: 256,
+        bounds: govOverlay.bounds,
+        attribution: `© ${govOverlay.source_agency}`,
+      });
+      map.addLayer(
+        {
+          id: "gov-official-raster-layer",
+          type: "raster",
+          source: "gov-official-raster-src",
+          paint: { "raster-opacity": (planningOpacity / 100) * 0.85 },
+        },
+        "zoning-fill"
+      );
+    };
+    if (map.isStyleLoaded()) syncGovRaster();
+    else map.once("load", syncGovRaster);
+  }, [
+    viewportPlanning?.official_raster_overlay,
+    fastPlanningResult?.official_raster_overlay,
+    canSeePlanning,
+    showPlanningLayer,
+    planningOpacity,
+  ]);
+
   // 7. Snappy, Exact Camera Jump / FitBounds whenever a location is selected
   useEffect(() => {
     const map = mapRef.current;
@@ -1024,6 +1225,11 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
       }
       if (map.getLayer("selected-street-label")) {
         map.setLayoutProperty("selected-street-label", "visibility", showStreetLabels ? "visible" : "none");
+      }
+      for (const microLid of ["address-numbers-labels", "pois-circles", "pois-labels"]) {
+        if (map.getLayer(microLid)) {
+          map.setLayoutProperty(microLid, "visibility", showMicroDetails ? "visible" : "none");
+        }
       }
 
       if (map.getLayer("sentinel-landcover-layer")) {
@@ -1187,6 +1393,71 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
           : EMPTY_FC
       );
 
+      setGeo(
+        "selected-street-intersections-src",
+        selectedStreet?.intersections?.length
+          ? {
+              type: "FeatureCollection",
+              features: selectedStreet.intersections.map((ix) => ({
+                type: "Feature",
+                properties: { street_name: ix.street_name },
+                geometry: { type: "Point", coordinates: [ix.lng, ix.lat] },
+              })),
+            }
+          : EMPTY_FC
+      );
+
+      setGeo(
+        "selected-street-endpoints-src",
+        selectedStreet?.start_wgs84 && selectedStreet?.end_wgs84
+          ? {
+              type: "FeatureCollection",
+              features: [
+                {
+                  type: "Feature",
+                  properties: { kind: "start" },
+                  geometry: { type: "Point", coordinates: selectedStreet.start_wgs84 },
+                },
+                {
+                  type: "Feature",
+                  properties: { kind: "end" },
+                  geometry: { type: "Point", coordinates: selectedStreet.end_wgs84 },
+                },
+              ],
+            }
+          : EMPTY_FC
+      );
+
+      setGeo(
+        "address-nodes-src",
+        showMicroDetails && microExplore?.address_nodes?.length
+          ? {
+              type: "FeatureCollection",
+              features: microExplore.address_nodes
+                .filter((a) => a.house_number)
+                .map((a) => ({
+                  type: "Feature",
+                  properties: { house_number: a.house_number, street_name: a.street_name || "" },
+                  geometry: { type: "Point", coordinates: [a.lng, a.lat] },
+                })),
+            }
+          : EMPTY_FC
+      );
+
+      setGeo(
+        "pois-src",
+        showMicroDetails && microExplore?.pois?.length
+          ? {
+              type: "FeatureCollection",
+              features: microExplore.pois.map((p) => ({
+                type: "Feature",
+                properties: { name: p.name, category: p.category, category_vi: p.category_vi },
+                geometry: { type: "Point", coordinates: [p.lng, p.lat] },
+              })),
+            }
+          : EMPTY_FC
+      );
+
       const fpMap = new Map<string, MicroFootprintItem>();
       const fpFeatures: GeoJSON.Feature[] = [];
       if (showMicroFootprints && microExplore?.footprints?.length) {
@@ -1219,6 +1490,52 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
                     height_m: selectedFootprint.height_m ?? 10,
                   },
                   geometry: { type: "Polygon", coordinates: [selectedFootprint.wgs84_ring] },
+                },
+              ],
+            }
+          : EMPTY_FC
+      );
+
+      // Highlight exact Frontage Edge (gold) & Frontage-to-Street distance line on selected lot!
+      const frontageIdx = selectedFootprint?.edge_details?.findIndex((e) => e.is_frontage) ?? -1;
+      setGeo(
+        "selected-lot-frontage-src",
+        selectedFootprint && frontageIdx >= 0 && selectedFootprint.wgs84_ring.length > frontageIdx + 1
+          ? {
+              type: "FeatureCollection",
+              features: [
+                {
+                  type: "Feature",
+                  properties: {},
+                  geometry: {
+                    type: "LineString",
+                    coordinates: [
+                      selectedFootprint.wgs84_ring[frontageIdx],
+                      selectedFootprint.wgs84_ring[frontageIdx + 1],
+                    ],
+                  },
+                },
+              ],
+            }
+          : EMPTY_FC
+      );
+
+      setGeo(
+        "selected-lot-connector-src",
+        selectedFootprint?.frontage_midpoint_wgs84 && selectedFootprint?.street_snap_point_wgs84
+          ? {
+              type: "FeatureCollection",
+              features: [
+                {
+                  type: "Feature",
+                  properties: {},
+                  geometry: {
+                    type: "LineString",
+                    coordinates: [
+                      selectedFootprint.frontage_midpoint_wgs84,
+                      selectedFootprint.street_snap_point_wgs84,
+                    ],
+                  },
                 },
               ],
             }
@@ -1342,10 +1659,33 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         addLabelMarker(
           selectedFootprint.polylabel_wgs84[0],
           selectedFootprint.polylabel_wgs84[1],
-          `${selectedFootprint.label} · ${selectedFootprint.area_sqm} m²`,
+          `${selectedFootprint.label} · ${selectedFootprint.area_sqm} m²${selectedFootprint.facing_direction_vi ? ` · Hướng ${selectedFootprint.facing_direction_vi}` : ""}`,
           "cream",
-          -14
+          -16
         );
+        // Draw EVERY edge dimension right on the map around the selected lot/building!
+        if (selectedFootprint.edge_details?.length) {
+          for (const ed of selectedFootprint.edge_details.slice(0, 12)) {
+            if (ed.length_m < 1.2) continue;
+            addLabelMarker(
+              ed.midpoint_wgs84[0],
+              ed.midpoint_wgs84[1],
+              ed.is_frontage ? `MT ${ed.length_m.toFixed(1)}m` : `${ed.length_m.toFixed(1)}m`,
+              ed.is_frontage ? "cream" : "white",
+              0
+            );
+          }
+        }
+        // Draw distance-to-street ruler badge on midpoint of connector line!
+        if (
+          selectedFootprint.frontage_midpoint_wgs84 &&
+          selectedFootprint.street_snap_point_wgs84 &&
+          selectedFootprint.distance_to_street_m !== null
+        ) {
+          const midLng = (selectedFootprint.frontage_midpoint_wgs84[0] + selectedFootprint.street_snap_point_wgs84[0]) / 2;
+          const midLat = (selectedFootprint.frontage_midpoint_wgs84[1] + selectedFootprint.street_snap_point_wgs84[1]) / 2;
+          addLabelMarker(midLng, midLat, `Cách đường ${selectedFootprint.distance_to_street_m}m`, "white", 0);
+        }
       }
       if (showParcelLayer && activeParcel) {
         for (const edge of activeParcel.geometry.edges) {
@@ -1405,6 +1745,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     showParcelLayer,
     showMicroStreets,
     showStreetLabels,
+    showMicroDetails,
     showMicroFootprints,
     showHeatmapLayer,
     activeParcel,
