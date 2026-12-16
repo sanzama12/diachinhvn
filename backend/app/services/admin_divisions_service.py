@@ -29,6 +29,7 @@ from diachinh_gis.spatial_index import latlng_to_h3_cell, latlng_to_quadkey
 from diachinh_gis.vn2000 import wgs84_to_vn2000
 
 from ..config.cache import spatial_cache
+from ..config.http_client import borrow_http_client
 
 OPEN_API_V2_BASE = "https://provinces.open-api.vn/api/v2"
 OPEN_API_V1_BASE = "https://provinces.open-api.vn/api/v1"
@@ -403,9 +404,9 @@ async def fetch_province_divisions(province_code: str, query: str | None = None)
         v2_code = mapping["v2_code"]
         v1_entries: list[tuple[int, str]] = mapping["v1_codes"]
 
-        async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
-            v2_task = client.get(f"{OPEN_API_V2_BASE}/p/{v2_code}?depth=2")
-            v1_tasks = [client.get(f"{OPEN_API_V1_BASE}/p/{v1_id}?depth=2") for v1_id, _ in v1_entries]
+        async with borrow_http_client(verify_ssl=True) as client:
+            v2_task = client.get(f"{OPEN_API_V2_BASE}/p/{v2_code}?depth=2", timeout=12.0)
+            v1_tasks = [client.get(f"{OPEN_API_V1_BASE}/p/{v1_id}?depth=2", timeout=12.0) for v1_id, _ in v1_entries]
             responses = await asyncio.gather(v2_task, *v1_tasks, return_exceptions=True)
 
         new_wards: list[dict[str, Any]] = []
@@ -485,8 +486,8 @@ async def fetch_district_wards(district_code: int, query: str | None = None) -> 
     cache_key = f"gso:district_wards:{district_code}"
 
     async def _load() -> dict[str, Any]:
-        async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
-            resp = await client.get(f"{OPEN_API_V1_BASE}/d/{district_code}?depth=2")
+        async with borrow_http_client(verify_ssl=True) as client:
+            resp = await client.get(f"{OPEN_API_V1_BASE}/d/{district_code}?depth=2", timeout=12.0)
         if resp.status_code != 200:
             return {"district_code": district_code, "district_name": "", "wards": [], "is_live_synced": False}
         data = resp.json()
@@ -588,7 +589,7 @@ async def locate_locality_in_province(province_code: str, place_query: str) -> d
         ]
 
         candidates: list[dict[str, Any]] = []
-        async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
+        async with borrow_http_client(verify_ssl=True) as client:
             # Wave 1: Query official 2025/2026 OSM boundaries FIRST (with exact Vietnamese ward/commune name)
             # plus stripped core name bounded to province + fast Photon fallback!
             primary_q = variants[0]
@@ -798,7 +799,7 @@ async def suggest_locations(
                 })
 
     # 2. Live nationwide Komoot Photon + OSM Nominatim suggestions (snappy 2.5s cap)
-    async with httpx.AsyncClient(timeout=2.5, follow_redirects=True) as client:
+    async with borrow_http_client(verify_ssl=True) as client:
         photon_hits, nom_hits = await asyncio.gather(
             _query_photon(
                 client,
@@ -892,7 +893,7 @@ async def fetch_province_boundary(province_code: str) -> dict[str, Any]:
 
     boundary_geojson: dict[str, Any] | None = None
     bbox: list[float] = list(province.bbox)
-    async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
+    async with borrow_http_client(verify_ssl=True) as client:
         hits = await _query_nominatim(
             client,
             f"{province.name_vi}, Việt Nam",

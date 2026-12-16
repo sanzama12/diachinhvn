@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowRight,
@@ -194,12 +194,14 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
       }),
     enabled: Boolean(canStatePrice && activePriceTarget && inspectorTab === "detail"),
     staleTime: 1000 * 60 * 5,
+    placeholderData: keepPreviousData,
   });
 
   const { data: historyItems = [], isLoading: loadingHistory } = useQuery({
     queryKey: ["location-history"],
     queryFn: () => diachinhApi.listLocationHistory({ limit: 80 }),
-    staleTime: 1000 * 30,
+    staleTime: 1000 * 60,
+    placeholderData: keepPreviousData,
   });
 
   const pinMut = useMutation({

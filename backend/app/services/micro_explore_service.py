@@ -35,6 +35,7 @@ from diachinh_gis.spatial_index import latlng_to_h3_cell, latlng_to_quadkey, zoo
 from diachinh_gis.vn2000 import vn2000_to_wgs84, wgs84_to_vn2000
 
 from ..config.cache import spatial_cache
+from ..config.http_client import borrow_http_client
 from ..repositories import repo
 
 OSM_MAP_API_URL = "https://api.openstreetmap.org/api/0.6/map.json"
@@ -296,13 +297,12 @@ async def fetch_osm_map_raw_cached(lat: float, lng: float, radius_m: int) -> dic
         d_lng = eff_r / (111_320.0 * max(0.2, math.cos(math.radians(lat))))
         bbox_str = f"{lng - d_lng:.6f},{lat - d_lat:.6f},{lng + d_lng:.6f},{lat + d_lat:.6f}"
         try:
-            async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
-                resp = await client.get(OSM_MAP_API_URL, params={"bbox": bbox_str}, headers=headers)
+            async with borrow_http_client(verify_ssl=True) as client:
+                resp = await client.get(OSM_MAP_API_URL, params={"bbox": bbox_str}, headers=headers, timeout=10.0)
                 if resp.status_code == 200 and "json" in resp.headers.get("content-type", "").lower():
                     raw = resp.json()
                     if isinstance(raw, dict) and raw.get("elements"):
-                        spatial_cache.invalidate_prefix(cache_key)
-                        spatial_cache.get_or_compute(cache_key, 900, lambda: raw)
+                        spatial_cache.set(cache_key, raw, 900, stale_seconds=600)
                         return raw
         except Exception:
             pass
@@ -1024,8 +1024,8 @@ async def inspect_point_micro(
     try:
         headers = {"User-Agent": "DiaChinhVN-Pro/2.1 (Vietnam Enterprise GIS)"}
         params = {"lat": str(lat), "lon": str(lng), "format": "jsonv2", "addressdetails": "1", "zoom": "18"}
-        async with httpx.AsyncClient(timeout=8.0) as client:
-            resp = await client.get(NOMINATIM_REVERSE_URL, params=params, headers=headers)
+        async with borrow_http_client(verify_ssl=True) as client:
+            resp = await client.get(NOMINATIM_REVERSE_URL, params=params, headers=headers, timeout=8.0)
         if resp.status_code == 200:
             data = resp.json()
             addr = data.get("address") or {}

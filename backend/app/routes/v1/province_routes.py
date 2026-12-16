@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 
 from ...controllers.province_controller import ProvinceController
 from ...middlewares.auth_middleware import require_approved_user
@@ -14,9 +14,11 @@ router = APIRouter(prefix="/provinces", tags=["34 Provinces & Administrative Tre
 
 @router.get("")
 def list_provinces(
+    response: Response,
     q: str | None = Query(default=None, description="Tìm theo tên tỉnh mới hoặc tỉnh cũ trước sáp nhập"),
     _user: dict[str, Any] = Depends(require_approved_user),
 ) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "private, max-age=120, stale-while-revalidate=600"
     return ProvinceController.list_provinces(q)
 
 
@@ -50,17 +52,21 @@ def get_province_detail(
 @router.get("/{province_code}/divisions")
 async def get_province_divisions(
     province_code: str,
+    response: Response,
     q: str | None = Query(default=None, description="Lọc nhanh Xã/Phường mới hoặc Quận/Huyện cũ (hỗ trợ không dấu)"),
     _user: dict[str, Any] = Depends(require_approved_user),
 ) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "private, max-age=1800, stale-while-revalidate=86400"
     return await ProvinceController.get_divisions(province_code, q)
 
 
 @router.get("/{province_code}/boundary")
 async def get_province_boundary(
     province_code: str,
+    response: Response,
     _user: dict[str, Any] = Depends(require_approved_user),
 ) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "private, max-age=86400, stale-while-revalidate=604800"
     return await ProvinceController.get_boundary(province_code)
 
 

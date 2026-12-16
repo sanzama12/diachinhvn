@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import sys
+import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -36,15 +37,40 @@ def _utc_now() -> str:
 class DiaChinhRepository:
     def __init__(self, db_path: str | None = None) -> None:
         self.db_path = db_path or settings.sqlite_path
+        self._local = threading.local()
+        self._cache_lock = threading.Lock()
+        self._provinces_cache: list[dict[str, Any]] | None = None
+        self._provinces_by_code: dict[str, dict[str, Any]] | None = None
+        # Ensure WAL mode is initialized once cleanly on startup thread
+        init_conn = self._connect()
+        init_conn.execute("PRAGMA journal_mode = WAL;")
         self._init_schema()
         self._seed_canonical_data()
+        self._invalidate_provinces_cache()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path, check_same_thread=False)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON;")
-        conn.execute("PRAGMA journal_mode = WAL;")
+        """
+        Return a persistent thread-local tuned SQLite connection.
+        Eliminates per-query connection open/close & repeated PRAGMA overhead while
+        keeping Python's `with conn:` automatic transaction commit/rollback semantics intact.
+        """
+        conn: sqlite3.Connection | None = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = sqlite3.connect(self.db_path, timeout=5.0, check_same_thread=False)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys = ON;")
+            conn.execute("PRAGMA synchronous = NORMAL;")
+            conn.execute("PRAGMA temp_store = MEMORY;")
+            conn.execute("PRAGMA mmap_size = 268435456;")
+            conn.execute("PRAGMA cache_size = -64000;")
+            conn.execute("PRAGMA busy_timeout = 5000;")
+            self._local.conn = conn
         return conn
+
+    def _invalidate_provinces_cache(self) -> None:
+        with self._cache_lock:
+            self._provinces_cache = None
+            self._provinces_by_code = None
 
     def _init_schema(self) -> None:
         with self._connect() as conn:
@@ -250,6 +276,30 @@ class DiaChinhRepository:
 
                 CREATE INDEX IF NOT EXISTS idx_location_history_user_updated
                     ON location_history (user_id, is_pinned DESC, updated_at DESC);
+
+                CREATE INDEX IF NOT EXISTS idx_state_prices_prov_land_vt1
+                    ON state_land_prices (province_code, land_code, vt1_vnd_sqm DESC);
+
+                CREATE INDEX IF NOT EXISTS idx_state_prices_vt1
+                    ON state_land_prices (vt1_vnd_sqm DESC);
+
+                CREATE INDEX IF NOT EXISTS idx_zoning_prov_land
+                    ON zoning_polygons (province_code, land_code);
+
+                CREATE INDEX IF NOT EXISTS idx_parcels_prov_centroid
+                    ON parcels (province_code, centroid_lat, centroid_lng);
+
+                CREATE INDEX IF NOT EXISTS idx_parcels_created
+                    ON parcels (created_at DESC);
+
+                CREATE INDEX IF NOT EXISTS idx_heat_prov_score
+                    ON heat_index_metrics (province_code, composite_heat_score DESC);
+
+                CREATE INDEX IF NOT EXISTS idx_data_sources_prov_created
+                    ON data_sources (province_code, created_at DESC);
+
+                CREATE INDEX IF NOT EXISTS idx_audit_logs_log_id
+                    ON admin_audit_logs (log_id DESC);
                 """
             )
 
@@ -685,27 +735,34 @@ class DiaChinhRepository:
     # ------------------------------------------------------------------
     # Provinces, Sources, Prices, Zoning, Parcels, Heat Index
     # ------------------------------------------------------------------
-    def list_provinces(self, search: str | None = None) -> list[dict[str, Any]]:
+    def _load_provinces_cached(self) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+        with self._cache_lock:
+            if self._provinces_cache is not None and self._provinces_by_code is not None:
+                return self._provinces_cache, self._provinces_by_code
         with self._connect() as conn:
             rows = conn.execute("SELECT * FROM provinces_34 ORDER BY name_vi ASC").fetchall()
             provinces = [self._row_to_province(r) for r in rows]
-            if search:
-                q = search.strip().lower()
-                provinces = [
-                    p for p in provinces
-                    if q in p["name_vi"].lower()
-                    or q in p["province_code"].lower()
-                    or any(q in old.lower() for old in p["merged_from"])
-                ]
-            return provinces
+            by_code = {p["province_code"]: p for p in provinces}
+        with self._cache_lock:
+            self._provinces_cache = provinces
+            self._provinces_by_code = by_code
+        return provinces, by_code
+
+    def list_provinces(self, search: str | None = None) -> list[dict[str, Any]]:
+        provinces, _ = self._load_provinces_cached()
+        if search:
+            q = search.strip().lower()
+            return [
+                p for p in provinces
+                if q in p["name_vi"].lower()
+                or q in p["province_code"].lower()
+                or any(q in old.lower() for old in p["merged_from"])
+            ]
+        return list(provinces)
 
     def get_province(self, province_code: str) -> dict[str, Any] | None:
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM provinces_34 WHERE province_code = ?",
-                (province_code.strip().upper(),),
-            ).fetchone()
-            return self._row_to_province(row) if row else None
+        _, by_code = self._load_provinces_cached()
+        return by_code.get(province_code.strip().upper())
 
     def _row_to_province(self, r: sqlite3.Row) -> dict[str, Any]:
         return {
@@ -788,7 +845,8 @@ class DiaChinhRepository:
                     )
             self._log_audit(conn, actor_id, actor_name, "CREATE_DATA_SOURCE", "data_sources", source_id, payload)
             row = conn.execute("SELECT * FROM data_sources WHERE source_id = ?", (source_id,)).fetchone()
-            return dict(row)
+        self._invalidate_provinces_cache()
+        return dict(row)
 
     def list_state_prices(
         self,
@@ -872,7 +930,8 @@ class DiaChinhRepository:
             )
             self._log_audit(conn, actor_id, actor_name, "IMPORT_STATE_PRICE", "state_land_prices", price_id, payload)
             row = conn.execute("SELECT * FROM state_land_prices WHERE price_id = ?", (price_id,)).fetchone()
-            return dict(row)
+        self._invalidate_provinces_cache()
+        return dict(row)
 
     def list_zoning_polygons(
         self,
@@ -1000,6 +1059,7 @@ class DiaChinhRepository:
                 "zone_name": payload["zone_name"],
                 "area_sqm": area_sqm,
             })
+        self._invalidate_provinces_cache()
         return {"zoning_id": zoning_id, "bbox": bbox, "area_sqm": area_sqm}
 
     def save_parcel(self, payload: dict[str, Any], user_id: str | None) -> dict[str, Any]:
@@ -1159,7 +1219,8 @@ class DiaChinhRepository:
             )
             self._log_audit(conn, actor_id, actor_name, "UPSERT_HEAT_METRIC", "heat_index_metrics", metric_id, payload)
             row = conn.execute("SELECT * FROM heat_index_metrics WHERE metric_id = ?", (metric_id,)).fetchone()
-            return dict(row)
+        self._invalidate_provinces_cache()
+        return dict(row)
 
     def list_audit_logs(self, limit: int = 50) -> list[dict[str, Any]]:
         with self._connect() as conn:

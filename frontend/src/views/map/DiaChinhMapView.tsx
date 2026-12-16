@@ -14,7 +14,7 @@ import {
   wgs84ToVn2000Client,
 } from "@/controllers/gis-math.controller";
 import { useAuthStore } from "@/models/auth.store";
-import { useMapStore } from "@/models/map.store";
+import { useCursorStore, useMapStore } from "@/models/map.store";
 import type {
   BasemapMode,
   HeatIndexMetricRecord,
@@ -75,6 +75,47 @@ function getBasemapConfig(mode: BasemapMode): { tiles: string[]; maxzoom: number
 
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
+/**
+ * Isolated memoized bottom telemetry pill.
+ * Subscribes exclusively to `useCursorStore` so moving the mouse over the map
+ * NEVER re-renders the heavy WebGL map container or sibling workspace views.
+ */
+const MapTelemetryPill = React.memo(function MapTelemetryPill() {
+  const cursor = useCursorStore((s) => s.cursor);
+  const centralMeridian = useMapStore((s) => s.selectedProvince.central_meridian_deg);
+  const is3DMode = useMapStore((s) => s.is3DMode);
+
+  const lodLabel =
+    cursor.zoom <= 10
+      ? "LOD1 · Tỉnh (Z5–10)"
+      : cursor.zoom <= 14
+        ? "LOD2 · Phường/QH (Z11–14)"
+        : cursor.zoom <= 17
+          ? "LOD3 · Đường & Hẻm (Z15–17)"
+          : "LOD4 · Từng Thửa (Z18–22)";
+
+  return (
+    <div className="pointer-events-none hidden lg:flex absolute bottom-3 left-1/2 -translate-x-1/2 z-20 items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/95 backdrop-blur-md border-[1.5px] border-[#0D2542] shadow-[0_2px_0_rgba(13,37,66,0.16)] text-[11px] text-[#0D2542] tabular-data font-mono whitespace-nowrap">
+      <span className="font-sans font-extrabold text-[#0D2542] px-2 py-0.5 rounded-full bg-[#FFF6BC] border border-[#0D2542]/40">
+        {lodLabel}
+      </span>
+      {is3DMode && (
+        <span className="font-sans font-extrabold text-white px-2 py-0.5 rounded-full bg-[#0D2542]">
+          3D DEM
+        </span>
+      )}
+      <span>
+        <strong className="text-[#415D78]">VN-2000 ({centralMeridian}°):</strong> X{" "}
+        {cursor.vn2000X.toFixed(1)} · Y {cursor.vn2000Y.toFixed(1)}
+      </span>
+      <span className="text-[#B8DCF4]">|</span>
+      <span>
+        <strong className="text-[#415D78]">WGS-84:</strong> {cursor.lat.toFixed(5)}, {cursor.lng.toFixed(5)}
+      </span>
+    </div>
+  );
+});
+
 interface DiaChinhMapProps {
   zoningPolygons?: ZoningPolygonRecord[];
   heatMetrics?: HeatIndexMetricRecord[];
@@ -92,6 +133,8 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
   const vpSeqRef = useRef(0);
   const microSeqRef = useRef(0);
   const lastAutoMicroCenterRef = useRef<{ lat: number; lng: number } | null>(null);
+  const lastVpCenterRef = useRef<{ lat: number; lng: number; prov: string } | null>(null);
+  const lastCursorEmitMsRef = useRef(0);
 
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const {
@@ -136,8 +179,6 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     addMeasurePoint,
     setMapCenter,
     flyToTarget,
-    cursor,
-    setCursor,
   } = useMapStore();
 
   const canSeePlanning = hasPermission("perm_planning_map");
@@ -829,23 +870,31 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         const sharedRadius = z >= 16 ? 380 : 440;
 
         if (st.showPlanningLayer && useAuthStore.getState().hasPermission("perm_planning_map")) {
-          const seq = ++vpSeqRef.current;
-          setIsLoadingViewportPlanning(true);
-          diachinhApi
-            .getViewportPlanningZones({
-              lat: c.lat,
-              lng: c.lng,
-              provinceCode: st.selectedProvince.province_code,
-              radiusM: sharedRadius,
-              zoom: Math.round(z),
-            })
-            .then((res) => {
-              if (vpSeqRef.current === seq) setViewportPlanning(res);
-            })
-            .catch(() => {})
-            .finally(() => {
-              if (vpSeqRef.current === seq) setIsLoadingViewportPlanning(false);
-            });
+          const prevVp = lastVpCenterRef.current;
+          const vpMovedM =
+            prevVp && prevVp.prov === st.selectedProvince.province_code
+              ? haversineDistanceMeters(prevVp.lat, prevVp.lng, c.lat, c.lng)
+              : Number.POSITIVE_INFINITY;
+          if (!st.viewportPlanning || vpMovedM >= 120) {
+            const seq = ++vpSeqRef.current;
+            lastVpCenterRef.current = { lat: c.lat, lng: c.lng, prov: st.selectedProvince.province_code };
+            setIsLoadingViewportPlanning(true);
+            diachinhApi
+              .getViewportPlanningZones({
+                lat: c.lat,
+                lng: c.lng,
+                provinceCode: st.selectedProvince.province_code,
+                radiusM: sharedRadius,
+                zoom: Math.round(z),
+              })
+              .then((res) => {
+                if (vpSeqRef.current === seq) setViewportPlanning(res);
+              })
+              .catch(() => {})
+              .finally(() => {
+                if (vpSeqRef.current === seq) setIsLoadingViewportPlanning(false);
+              });
+          }
         }
 
         // Auto-load full named streets, intersections, house numbers & lots at zoom >= 14.5!
@@ -894,11 +943,15 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     });
 
     map.on("mousemove", (ev) => {
+      // Throttle cursor telemetry to ~13Hz (75ms) into isolated `useCursorStore` -> 0 re-renders on map/shell!
+      const now = performance.now();
+      if (now - lastCursorEmitMsRef.current < 75) return;
+      lastCursorEmitMsRef.current = now;
       const { lat, lng } = ev.lngLat;
       const z = Math.round(map.getZoom());
       const prov = useMapStore.getState().selectedProvince;
       const vn = wgs84ToVn2000Client(lat, lng, prov.central_meridian_deg, prov.zone_width_deg);
-      setCursor({
+      useCursorStore.getState().setCursor({
         lat,
         lng,
         vn2000X: vn.x_northing,
@@ -1134,17 +1187,18 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         if (map.getSource(sid)) map.removeSource(sid);
       }
       if (!canSeePlanning || !showPlanningLayer) return;
+      const initialOp = useMapStore.getState().planningOpacity / 100;
       for (const ov of customOverlays) {
         if (!ov.visible || !ov.tileUrl) continue;
         const sid = `custom-wms-src-${ov.id}`;
         const lid = `custom-wms-layer-${ov.id}`;
         map.addSource(sid, { type: "raster", tiles: [ov.tileUrl], tileSize: 256 });
-        map.addLayer({ id: lid, type: "raster", source: sid, paint: { "raster-opacity": planningOpacity / 100 } }, "zoning-fill");
+        map.addLayer({ id: lid, type: "raster", source: sid, paint: { "raster-opacity": initialOp } }, "zoning-fill");
       }
     };
     if (map.isStyleLoaded()) sync();
     else map.once("load", sync);
-  }, [customOverlays, showPlanningLayer, planningOpacity, canSeePlanning]);
+  }, [customOverlays, showPlanningLayer, canSeePlanning]);
 
   // 6b. Verified Live Official `.gov.vn` Raster Planning Overlay (TP.HCM WMS, Đà Nẵng SXD, Đồng Nai/Bình Phước, Khánh Hòa)
   useEffect(() => {
@@ -1188,12 +1242,36 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     showPlanningLayer,
   ]);
 
-  // Smooth opacity slider update without rebuilding the `.gov.vn` tile source
+  // Smooth 60fps GPU opacity slider update across ALL planning/WMS/Sentinel layers (zero GeoJSON/DOM rebuild!)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !map.isStyleLoaded()) return;
+    const op = planningOpacity / 100;
     if (map.getLayer("gov-official-raster-layer")) {
-      map.setPaintProperty("gov-official-raster-layer", "raster-opacity", (planningOpacity / 100) * 0.88);
+      map.setPaintProperty("gov-official-raster-layer", "raster-opacity", op * 0.88);
+    }
+    for (const l of map.getStyle().layers || []) {
+      if (l.id.startsWith("custom-wms-layer-")) {
+        map.setPaintProperty(l.id, "raster-opacity", op);
+      }
+    }
+    if (map.getLayer("sentinel-landcover-layer")) {
+      map.setPaintProperty("sentinel-landcover-layer", "raster-opacity", op * 0.85);
+    }
+    if (map.getLayer("zoning-fill")) {
+      map.setPaintProperty("zoning-fill", "fill-opacity", op * 0.78);
+    }
+    if (map.getLayer("viewport-zoning-fill")) {
+      map.setPaintProperty("viewport-zoning-fill", "fill-opacity", op * 0.65);
+    }
+    if (map.getLayer("viewport-zoning-line")) {
+      map.setPaintProperty("viewport-zoning-line", "line-opacity", Math.min(0.95, op * 1.1));
+    }
+    if (map.getLayer("multi-zoning-fill")) {
+      map.setPaintProperty("multi-zoning-fill", "fill-opacity", op * 0.56);
+    }
+    if (map.getLayer("matched-zone-fill")) {
+      map.setPaintProperty("matched-zone-fill", "fill-opacity", op * 0.82);
     }
   }, [planningOpacity]);
 
@@ -1271,23 +1349,6 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
 
       if (map.getLayer("sentinel-landcover-layer")) {
         map.setLayoutProperty("sentinel-landcover-layer", "visibility", showSentinelCover ? "visible" : "none");
-        map.setPaintProperty("sentinel-landcover-layer", "raster-opacity", (planningOpacity / 100) * 0.85);
-      }
-
-      if (map.getLayer("zoning-fill")) {
-        map.setPaintProperty("zoning-fill", "fill-opacity", (planningOpacity / 100) * 0.78);
-      }
-      if (map.getLayer("viewport-zoning-fill")) {
-        map.setPaintProperty("viewport-zoning-fill", "fill-opacity", (planningOpacity / 100) * 0.65);
-      }
-      if (map.getLayer("viewport-zoning-line")) {
-        map.setPaintProperty("viewport-zoning-line", "line-opacity", Math.min(0.95, (planningOpacity / 100) * 1.1));
-      }
-      if (map.getLayer("multi-zoning-fill")) {
-        map.setPaintProperty("multi-zoning-fill", "fill-opacity", (planningOpacity / 100) * 0.56);
-      }
-      if (map.getLayer("matched-zone-fill")) {
-        map.setPaintProperty("matched-zone-fill", "fill-opacity", (planningOpacity / 100) * 0.82);
       }
 
       setGeo(
@@ -1797,7 +1858,6 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     locatedLocality,
     basemapMode,
     showPlanningLayer,
-    planningOpacity,
     showRoadOverlay,
     showPlanningLabels,
     showSentinelCover,
@@ -1813,15 +1873,6 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     canSeePlanning,
     canSeeHeat,
   ]);
-
-  const lodLabel =
-    cursor.zoom <= 10
-      ? "LOD1 · Tỉnh (Z5–10)"
-      : cursor.zoom <= 14
-        ? "LOD2 · Phường/QH (Z11–14)"
-        : cursor.zoom <= 17
-          ? "LOD3 · Đường & Hẻm (Z15–17)"
-          : "LOD4 · Từng Thửa (Z18–22)";
 
   return (
     <div className="relative w-full h-full bg-[#E7F5FE]">
@@ -1864,25 +1915,8 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         </div>
       )}
 
-      {/* Compact Bottom Telemetry Pill */}
-      <div className="pointer-events-none hidden lg:flex absolute bottom-3 left-1/2 -translate-x-1/2 z-20 items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/95 backdrop-blur-md border-[1.5px] border-[#0D2542] shadow-[0_2px_0_rgba(13,37,66,0.16)] text-[11px] text-[#0D2542] tabular-data font-mono whitespace-nowrap">
-        <span className="font-sans font-extrabold text-[#0D2542] px-2 py-0.5 rounded-full bg-[#FFF6BC] border border-[#0D2542]/40">
-          {lodLabel}
-        </span>
-        {is3DMode && (
-          <span className="font-sans font-extrabold text-white px-2 py-0.5 rounded-full bg-[#0D2542]">
-            3D DEM
-          </span>
-        )}
-        <span>
-          <strong className="text-[#415D78]">VN-2000 ({selectedProvince.central_meridian_deg}°):</strong> X{" "}
-          {cursor.vn2000X.toFixed(1)} · Y {cursor.vn2000Y.toFixed(1)}
-        </span>
-        <span className="text-[#B8DCF4]">|</span>
-        <span>
-          <strong className="text-[#415D78]">WGS-84:</strong> {cursor.lat.toFixed(5)}, {cursor.lng.toFixed(5)}
-        </span>
-      </div>
+      {/* Isolated 13Hz Memoized Bottom Telemetry Pill (Zero Parent Re-Renders) */}
+      <MapTelemetryPill />
     </div>
   );
 }

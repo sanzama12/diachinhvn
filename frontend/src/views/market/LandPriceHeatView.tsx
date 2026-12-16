@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import React, { useEffect, useMemo, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   Bar,
   BarChart,
@@ -47,7 +47,8 @@ function formatShortBillion(vnd: number): string {
 
 export function LandPriceHeatView() {
   const hasPermission = useAuthStore((s) => s.hasPermission);
-  const { selectedProvinceCode, setActiveTab } = useMapStore();
+  const selectedProvinceCode = useMapStore((s) => s.selectedProvinceCode);
+  const setActiveTab = useMapStore((s) => s.setActiveTab);
 
   const [subTab, setSubTab] = useState<"prices" | "heat">("prices");
   const [provinceFilter, setProvinceFilter] = useState<string>(selectedProvinceCode || "VN-HN");
@@ -56,6 +57,12 @@ export function LandPriceHeatView() {
   const [landFilter, setLandFilter] = useState<string>("ALL");
   const [propertyType, setPropertyType] = useState<"ALL" | "LAND" | "HOUSE" | "APARTMENT">("ALL");
   const [searchText, setSearchText] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchText.trim()), 250);
+    return () => clearTimeout(t);
+  }, [searchText]);
 
   const { data: divisions } = useQuery({
     queryKey: ["province-divisions", provinceFilter],
@@ -83,7 +90,7 @@ export function LandPriceHeatView() {
   );
 
   const effectiveSearch =
-    (searchText.trim() ||
+    (debouncedSearch ||
       wardNameFilter.replace(/^(Phường|Xã|Thị trấn)\s+/i, "").trim() ||
       selectedDistrictObj?.name.replace(/^(Quận|Huyện|Thị xã|Thành phố)\s+/i, "").trim()) ||
     undefined;
@@ -98,6 +105,7 @@ export function LandPriceHeatView() {
         q: effectiveSearch,
       }),
     enabled: canPrice && subTab === "prices",
+    placeholderData: keepPreviousData,
   });
 
   // Pillar 2 + Decision Comparison: Live Area Seller-Listing Average vs Official State Decisions
@@ -112,6 +120,7 @@ export function LandPriceHeatView() {
       }),
     enabled: canPrice && subTab === "prices",
     staleTime: 1000 * 60 * 5,
+    placeholderData: keepPreviousData,
   });
 
   const { data: heatData, isLoading: loadingHeat } = useQuery({

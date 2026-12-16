@@ -31,6 +31,7 @@ from diachinh_gis.enterprise_gis import trigram_similarity, viet_normalize
 from diachinh_gis.provinces_34 import detect_province_for_point, get_province_by_code
 
 from ..config.cache import spatial_cache
+from ..config.http_client import borrow_http_client
 from ..repositories import repo
 
 CHOTOT_REGIONS_URL = "https://gateway.chotot.com/v2/public/chapy-pro/regions"
@@ -345,10 +346,54 @@ async def fetch_area_price_benchmark(
     g_lat = round(lat * 200) / 200.0 if lat is not None else 0.0
     g_lng = round(lng * 200) / 200.0 if lng is not None else 0.0
     cache_key = f"price_bench:v2:{pcode or 'ALL'}:{viet_normalize(clean_q or '')}:{g_lat:.3f}:{g_lng:.3f}:{prop_key}:{land_code or 'ALL'}"
-    cached, hit = spatial_cache.get_or_compute(cache_key, 300, lambda: None)
-    if hit and cached is not None:
-        return {**cached, "cache": "HIT_RAM", "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2)}
 
+    async def _compute_benchmark() -> dict[str, Any]:
+        return await _compute_area_price_benchmark_live(
+            t0=t0,
+            prop_key=prop_key,
+            cg_code=cg_code,
+            prop_label_vi=prop_label_vi,
+            resolved_province=resolved_province,
+            pcode=pcode,
+            clean_q=clean_q,
+            lat=lat,
+            lng=lng,
+            land_code=land_code,
+            radius_km=radius_km,
+        )
+
+    result, hit = await spatial_cache.get_or_compute_async(
+        cache_key,
+        300,
+        _compute_benchmark,
+        stale_seconds=300,
+        should_cache=lambda d: bool(
+            isinstance(d, dict)
+            and (
+                (d.get("market_seller_average") or {}).get("sample_count", 0) > 0
+                or (d.get("official_state_price") or {}).get("sample_count", 0) > 0
+            )
+        ),
+    )
+    if hit:
+        return {**result, "cache": "HIT_RAM", "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2)}
+    return result
+
+
+async def _compute_area_price_benchmark_live(
+    *,
+    t0: float,
+    prop_key: str,
+    cg_code: str,
+    prop_label_vi: str,
+    resolved_province: Any,
+    pcode: str | None,
+    clean_q: str | None,
+    lat: float | None,
+    lng: float | None,
+    land_code: str | None,
+    radius_km: float,
+) -> dict[str, Any]:
     # 1. Official State Land Price Decisions (Strictly Zero-Hallucination!)
     matched_state_items = _match_official_state_prices(
         province_code=pcode,
@@ -407,7 +452,7 @@ async def fetch_area_price_benchmark(
     total_available = 0
     scope_label_vi = ""
 
-    async with httpx.AsyncClient(follow_redirects=True) as client:
+    async with borrow_http_client(verify_ssl=True) as client:
         region_map = await _get_chotot_region_lookup(client)
         region_ids = _resolve_region_ids_for_province(pcode, region_map) if pcode else []
         primary_reg = region_ids[0] if region_ids else None
@@ -571,7 +616,4 @@ async def fetch_area_price_benchmark(
         "latency_ms": elapsed_ms,
     }
 
-    if working_listings or state_scope_items:
-        spatial_cache.invalidate_prefix(cache_key)
-        spatial_cache.get_or_compute(cache_key, 300, lambda: payload)
     return payload

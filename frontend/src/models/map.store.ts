@@ -192,7 +192,9 @@ interface MapWorkspaceState {
     nonce: number;
   } | null;
   triggerFlyTo: (lng: number, lat: number, zoom: number, bbox?: [number, number, number, number] | null) => void;
+}
 
+interface CursorStoreState {
   cursor: CursorTelemetry;
   setCursor: (c: CursorTelemetry) => void;
 }
@@ -647,7 +649,14 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
       mapCenter: { lat, lng, zoom },
       flyToTarget: { lng, lat, zoom, bbox, nonce: Date.now() },
     }),
+}));
 
+/**
+ * Isolated high-frequency cursor telemetry store.
+ * Keeping mousemove coordinates OUT of `useMapStore` prevents 60-144Hz React re-renders
+ * across AppShell, TopCommandBar, ParcelInspector, FloatingControls, and DiaChinhMap!
+ */
+export const useCursorStore = create<CursorStoreState>((set) => ({
   cursor: {
     lat: defaultProvince.centroid_lat,
     lng: defaultProvince.centroid_lng,

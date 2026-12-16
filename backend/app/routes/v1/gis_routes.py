@@ -21,7 +21,11 @@ router = APIRouter(prefix="/gis", tags=["GIS Engine, VN-2000 & Planning"])
 
 
 @router.get("/land-use-codes")
-def list_land_use_codes(_user: dict[str, Any] = Depends(require_approved_user)) -> dict[str, Any]:
+def list_land_use_codes(
+    response: Response,
+    _user: dict[str, Any] = Depends(require_approved_user),
+) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "public, max-age=86400, stale-while-revalidate=604800"
     return GisController.list_land_use_codes()
 
 

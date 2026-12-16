@@ -50,6 +50,7 @@ from diachinh_gis.enterprise_gis import viet_normalize
 from diachinh_gis.provinces_34 import detect_province_for_point, get_province_by_code
 
 from ..config.cache import spatial_cache
+from ..config.http_client import borrow_http_client
 from .market_listings_service import fetch_area_price_benchmark
 from .multi_source_planning_service import lookup_multi_source_planning
 
@@ -604,7 +605,7 @@ async def run_comprehensive_due_diligence(payload: dict[str, Any]) -> dict[str, 
                 entity_terms.append(p)
 
     # Execute LIVE concurrent API calls across all external & internal sources!
-    async with httpx.AsyncClient(verify=False, follow_redirects=True) as client:
+    async with borrow_http_client(verify_ssl=False) as client:
         tax_coro = _lookup_tax_entity_live(client, tax_code)
         osint_coro = _scan_vietnamese_legal_osint(
             client,

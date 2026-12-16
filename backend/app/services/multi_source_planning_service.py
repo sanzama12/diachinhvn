@@ -38,6 +38,7 @@ from diachinh_gis.enterprise_gis import compute_polylabel, point_to_polyline_dis
 from diachinh_gis.provinces_34 import detect_province_for_point, get_province_by_code
 
 from ..config.cache import spatial_cache
+from ..config.http_client import borrow_http_client
 from .fast_planning_service import decode_land_use_code, fast_planning_index
 
 HCM_GEOSERVER_OWS = "https://geodata-stnmt.tphcm.gov.vn/geoserver/ows"
@@ -326,55 +327,59 @@ async def fetch_gov_planning_tile(layer_id: str, bbox_3857: str) -> tuple[bytes,
 
     norm_bbox = ",".join(f"{v:.1f}" for v in vals)
     cache_key = f"gov_tile:v1:{layer_id}:{norm_bbox}"
-    cached, hit = spatial_cache.get_or_compute(cache_key, 3600, lambda: None)
-    if hit and isinstance(cached, bytes) and len(cached) > 0:
-        return cached, "image/png"
 
-    try:
-        async with httpx.AsyncClient(verify=False, follow_redirects=True) as client:
-            if spec["upstream_type"] == "WMS_111":
-                r = await client.get(
-                    spec["upstream_url"],
-                    params={
-                        "service": "WMS",
-                        "version": "1.1.1",
-                        "request": "GetMap",
-                        "layers": spec["wms_layers"],
-                        "styles": "",
-                        "format": "image/png",
-                        "transparent": "true",
-                        "srs": "EPSG:3857",
-                        "bbox": norm_bbox,
-                        "width": "256",
-                        "height": "256",
-                    },
-                    headers={"User-Agent": "DiaChinhVN-Pro/2.2"},
-                    timeout=9.0,
-                )
-            else:
-                r = await client.get(
-                    spec["upstream_url"],
-                    params={
-                        "bbox": norm_bbox,
-                        "bboxSR": "3857",
-                        "imageSR": "3857",
-                        "size": "256,256",
-                        "format": "png32",
-                        "transparent": "true",
-                        "f": "image",
-                    },
-                    headers={"User-Agent": "DiaChinhVN-Pro/2.2"},
-                    timeout=9.0,
-                )
-            ct = (r.headers.get("content-type") or "").lower()
-            if r.status_code == 200 and "image" in ct and len(r.content) > 64:
-                spatial_cache.invalidate_prefix(cache_key)
-                spatial_cache.get_or_compute(cache_key, 3600, lambda: r.content)
-                return r.content, "image/png"
-    except Exception:
-        pass
+    async def _fetch_tile() -> bytes:
+        try:
+            async with borrow_http_client(verify_ssl=False) as client:
+                if spec["upstream_type"] == "WMS_111":
+                    r = await client.get(
+                        spec["upstream_url"],
+                        params={
+                            "service": "WMS",
+                            "version": "1.1.1",
+                            "request": "GetMap",
+                            "layers": spec["wms_layers"],
+                            "styles": "",
+                            "format": "image/png",
+                            "transparent": "true",
+                            "srs": "EPSG:3857",
+                            "bbox": norm_bbox,
+                            "width": "256",
+                            "height": "256",
+                        },
+                        headers={"User-Agent": "DiaChinhVN-Pro/2.2"},
+                        timeout=9.0,
+                    )
+                else:
+                    r = await client.get(
+                        spec["upstream_url"],
+                        params={
+                            "bbox": norm_bbox,
+                            "bboxSR": "3857",
+                            "imageSR": "3857",
+                            "size": "256,256",
+                            "format": "png32",
+                            "transparent": "true",
+                            "f": "image",
+                        },
+                        headers={"User-Agent": "DiaChinhVN-Pro/2.2"},
+                        timeout=9.0,
+                    )
+                ct = (r.headers.get("content-type") or "").lower()
+                if r.status_code == 200 and "image" in ct and len(r.content) > 64:
+                    return r.content
+        except Exception:
+            pass
+        return _EMPTY_PNG_BYTES
 
-    return _EMPTY_PNG_BYTES, "image/png"
+    data, _ = await spatial_cache.get_or_compute_async(
+        cache_key,
+        3600,
+        _fetch_tile,
+        stale_seconds=1800,
+        should_cache=lambda b: isinstance(b, bytes) and len(b) > 64 and b != _EMPTY_PNG_BYTES,
+    )
+    return data, "image/png"
 
 
 # Sentinel-2 10m Land Cover (STRICTLY physical surface observation — NEVER a legal planning code!)
@@ -1065,14 +1070,29 @@ async def lookup_multi_source_planning(
     grid_lat = round(lat * 5000) / 5000.0
     grid_lng = round(lng * 5000) / 5000.0
     cache_key = f"official_plan:v4:{fast_planning_index._version}:{province.province_code}:{grid_lat:.4f}:{grid_lng:.4f}"
-    cached, hit = spatial_cache.get_or_compute(cache_key, 600, lambda: None)
-    if hit and cached is not None:
+
+    result, hit = await spatial_cache.get_or_compute_async(
+        cache_key,
+        600,
+        lambda: _lookup_multi_source_planning_live(t0=t0, lat=lat, lng=lng, province=province),
+        stale_seconds=300,
+    )
+    if hit:
         return {
-            **cached,
+            **result,
             "cache": "HIT_RAM",
             "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         }
+    return result
 
+
+async def _lookup_multi_source_planning_live(
+    *,
+    t0: float,
+    lat: float,
+    lng: float,
+    province: Any,
+) -> dict[str, Any]:
     # Official Source 1: Verified Admin DB in RAM O(1) (< 0.1ms)
     local_ram = fast_planning_index.lookup_point(lat=lat, lng=lng, province_code=province.province_code)
     s1_entry = {
@@ -1092,7 +1112,7 @@ async def lookup_multi_source_planning(
     }
 
     # Pick relevant live `.gov.vn` identify engine for this coordinate
-    async with httpx.AsyncClient(follow_redirects=True, verify=False) as client:
+    async with borrow_http_client(verify_ssl=False) as client:
         gov_coros = []
         if _is_in_hcm_geoserver_bounds(lat, lng):
             gov_coros.append(_query_hcm_stnmt_geoserver(client, lat, lng))
@@ -1296,8 +1316,6 @@ async def lookup_multi_source_planning(
         "available_sources": local_ram["available_sources"],
     }
 
-    spatial_cache.invalidate_prefix(cache_key)
-    spatial_cache.get_or_compute(cache_key, 600, lambda: result)
     return result
 
 
@@ -1362,10 +1380,28 @@ async def fetch_viewport_planning_zones(
     gx = round(lng * 700) / 700.0
     gy = round(lat * 700) / 700.0
     cache_key = f"vp_official_plan:v4:{fast_planning_index._version}:{province.province_code}:{gy:.4f}:{gx:.4f}:{eff_r}"
-    cached, hit = spatial_cache.get_or_compute(cache_key, 900, lambda: None)
-    if hit and cached is not None:
-        return {**cached, "cache": "HIT_RAM", "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2)}
 
+    payload, hit = await spatial_cache.get_or_compute_async(
+        cache_key,
+        900,
+        lambda: _fetch_viewport_planning_zones_live(
+            t0=t0, lat=lat, lng=lng, province=province, eff_r=eff_r
+        ),
+        stale_seconds=600,
+    )
+    if hit:
+        return {**payload, "cache": "HIT_RAM", "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2)}
+    return payload
+
+
+async def _fetch_viewport_planning_zones_live(
+    *,
+    t0: float,
+    lat: float,
+    lng: float,
+    province: Any,
+    eff_r: int,
+) -> dict[str, Any]:
     d_lat = eff_r / 111_320.0
     d_lng = eff_r / (111_320.0 * max(0.2, math.cos(math.radians(lat))))
     min_lng, min_lat, max_lng, max_lat = lng - d_lng, lat - d_lat, lng + d_lng, lat + d_lat
@@ -1408,7 +1444,7 @@ async def fetch_viewport_planning_zones(
         (lat, lng - d_lng * 0.4),
     ]
     live_hits: list[Any] = []
-    async with httpx.AsyncClient(follow_redirects=True, verify=False) as client:
+    async with borrow_http_client(verify_ssl=False) as client:
         if _is_in_hcm_geoserver_bounds(lat, lng):
             live_hits = await asyncio.gather(
                 *(_query_hcm_stnmt_geoserver(client, slat, slng) for slat, slng in sample_pts),
@@ -1503,6 +1539,4 @@ async def fetch_viewport_planning_zones(
         "latency_ms": elapsed_ms,
     }
 
-    spatial_cache.invalidate_prefix(cache_key)
-    spatial_cache.get_or_compute(cache_key, 900, lambda: payload)
     return payload
