@@ -11,6 +11,7 @@ from ..models.market_model import HEAT_INDEX_WEIGHTS, classify_heat_band
 from ..repositories import repo
 from ..utils.errors import NotFoundError
 from .legal_rag_service import evaluate_legal_prescreen
+from .market_listings_service import fetch_area_price_benchmark
 
 
 class MarketLegalService:
@@ -40,6 +41,30 @@ class MarketLegalService:
                 "Mọi giao dịch và nghĩa vụ tài chính cần đối chiếu bản gốc tại cơ quan Thuế và Văn phòng Đăng ký đất đai."
             ),
         }
+
+    @staticmethod
+    async def get_area_price_benchmark(
+        *,
+        province_code: str | None = None,
+        q: str | None = None,
+        lat: float | None = None,
+        lng: float | None = None,
+        property_type: str = "ALL",
+        land_code: str | None = None,
+        radius_km: float = 3.0,
+    ) -> dict[str, Any]:
+        try:
+            return await fetch_area_price_benchmark(
+                province_code=province_code,
+                q=q,
+                lat=lat,
+                lng=lng,
+                property_type=property_type,
+                land_code=land_code,
+                radius_km=radius_km,
+            )
+        except KeyError as exc:
+            raise NotFoundError(str(exc), code="PROVINCE_NOT_FOUND")
 
     @staticmethod
     def list_heat_index(province_code: str | None = None) -> dict[str, Any]:

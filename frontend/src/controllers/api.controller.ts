@@ -14,6 +14,7 @@ import {
 } from "@/controllers/gis-math.controller";
 import type {
   AnalyzedParcelResult,
+  AreaPriceBenchmarkResponse,
   AuditLogEntry,
   DataSourceRecord,
   DecodedLandUseDetail,
@@ -1251,6 +1252,27 @@ export const diachinhApi = {
 
   async decodePlanningSymbol(landCode: string): Promise<DecodedLandUseDetail> {
     return apiFetch<DecodedLandUseDetail>(`/gis/planning/decode/${encodeURIComponent(landCode)}`);
+  },
+
+  async getAreaPriceBenchmark(params: {
+    province_code?: string;
+    q?: string;
+    lat?: number;
+    lng?: number;
+    property_type?: "ALL" | "LAND" | "HOUSE" | "APARTMENT";
+    land_code?: string;
+    radius_km?: number;
+  }): Promise<AreaPriceBenchmarkResponse> {
+    const qs = new URLSearchParams();
+    if (params.province_code) qs.set("province_code", params.province_code);
+    if (params.q && params.q.trim()) qs.set("q", params.q.trim());
+    if (typeof params.lat === "number") qs.set("lat", String(params.lat));
+    if (typeof params.lng === "number") qs.set("lng", String(params.lng));
+    if (params.property_type) qs.set("property_type", params.property_type);
+    if (params.land_code) qs.set("land_code", params.land_code);
+    if (typeof params.radius_km === "number") qs.set("radius_km", String(params.radius_km));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiFetch<AreaPriceBenchmarkResponse>(`/prices/area-benchmark${suffix}`);
   },
 
   async adminImportZoning(payload: {

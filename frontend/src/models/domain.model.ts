@@ -766,6 +766,83 @@ export interface FastPlanningLookupResult {
   available_sources: DataSourceRecord[];
 }
 
+export interface MarketListingSample {
+  list_id: number;
+  subject: string;
+  price_vnd: number;
+  size_sqm: number;
+  price_vnd_sqm: number;
+  category_id: number;
+  category_vi: string;
+  street_name: string | null;
+  ward_name: string | null;
+  area_name: string | null;
+  region_name: string | null;
+  lat: number | null;
+  lng: number | null;
+  distance_m: number | null;
+  posted_date: string | null;
+  seller_name: string | null;
+  is_owner_direct: boolean;
+  listing_url: string;
+}
+
+export interface AreaPriceBenchmarkResponse {
+  province_code: string | null;
+  province_name: string;
+  query: string | null;
+  property_type: "ALL" | "LAND" | "HOUSE" | "APARTMENT";
+  property_type_vi: string;
+  official_state_price: {
+    sync_status: "OFFICIAL_SYNCED" | "UNSYNCED";
+    match_scope: "EXACT_ROUTE_OR_WARD" | "PROVINCE_VERIFIED_ROUTES" | "UNSYNCED";
+    record_count: number;
+    avg_vt1_vnd_sqm: number | null;
+    min_vt1_vnd_sqm: number | null;
+    max_vt1_vnd_sqm: number | null;
+    top_routes: StateLandPriceRecord[];
+    decisions: Array<{
+      legal_document: string;
+      source_agency: string;
+      effective_date: string;
+      official_url: string;
+    }>;
+    no_official_source_message: string | null;
+  };
+  market_seller_average: {
+    sample_count: number;
+    avg_vnd_sqm: number | null;
+    median_vnd_sqm: number | null;
+    p25_vnd_sqm: number | null;
+    p75_vnd_sqm: number | null;
+    min_vnd_sqm: number | null;
+    max_vnd_sqm: number | null;
+    land_avg_vnd_sqm: number | null;
+    land_sample_count: number;
+    house_avg_vnd_sqm: number | null;
+    house_sample_count: number;
+    apartment_avg_vnd_sqm: number | null;
+    apartment_sample_count: number;
+    total_active_listings: number;
+    scope_label_vi: string;
+    source_name: string;
+    source_url: string;
+    methodology_vi: string;
+    sample_listings: MarketListingSample[];
+  };
+  decision_comparison: {
+    has_both_benchmarks: boolean;
+    market_avg_vnd_sqm: number | null;
+    state_avg_vt1_vnd_sqm: number | null;
+    market_to_state_ratio: number | null;
+    market_vs_state_diff_pct: number | null;
+    interpretation_vi: string;
+  };
+  disclaimer: string;
+  cache: string;
+  latency_ms: number;
+}
+
 export interface FastPlanningRegionSummary {
   lookup_mode: string;
   latency_ms: number;

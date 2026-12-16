@@ -127,6 +127,71 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const canPlanning = hasPermission("perm_planning_map");
+  const canStatePrice = hasPermission("perm_state_price");
+
+  // Active target on the map for Live Dual-Price Benchmark (Seller Average vs Official State Price)
+  const activePriceTarget = useMemo(() => {
+    if (selectedFootprint) {
+      return {
+        label: selectedFootprint.nearest_street_name || selectedFootprint.label,
+        q: selectedFootprint.nearest_street_name || undefined,
+        lat: selectedFootprint.polylabel_wgs84[1],
+        lng: selectedFootprint.polylabel_wgs84[0],
+        provinceCode: selectedProvince.province_code,
+      };
+    }
+    if (selectedStreet) {
+      return {
+        label: selectedStreet.name,
+        q: selectedStreet.is_named === false ? undefined : selectedStreet.name,
+        lat: selectedStreet.center_lat,
+        lng: selectedStreet.center_lng,
+        provinceCode: selectedProvince.province_code,
+      };
+    }
+    if (inspectedPoint) {
+      return {
+        label:
+          inspectedPoint.address.road ||
+          inspectedPoint.address.ward_or_suburb ||
+          inspectedPoint.province_name,
+        q: inspectedPoint.address.road || inspectedPoint.address.ward_or_suburb || undefined,
+        lat: inspectedPoint.wgs84.lat,
+        lng: inspectedPoint.wgs84.lng,
+        provinceCode: inspectedPoint.province_code,
+      };
+    }
+    if (locatedLocality) {
+      return {
+        label: locatedLocality.queryLabel,
+        q: locatedLocality.queryLabel.split("·")[0]?.trim() || undefined,
+        lat: locatedLocality.lat,
+        lng: locatedLocality.lng,
+        provinceCode: locatedLocality.resolved_province_code || selectedProvince.province_code,
+      };
+    }
+    return null;
+  }, [selectedFootprint, selectedStreet, inspectedPoint, locatedLocality, selectedProvince.province_code]);
+
+  const { data: livePriceBenchmark, isLoading: loadingLiveBenchmark } = useQuery({
+    queryKey: [
+      "inspector-price-benchmark",
+      activePriceTarget?.provinceCode,
+      activePriceTarget?.q || "",
+      activePriceTarget ? activePriceTarget.lat.toFixed(3) : "",
+      activePriceTarget ? activePriceTarget.lng.toFixed(3) : "",
+    ],
+    queryFn: () =>
+      diachinhApi.getAreaPriceBenchmark({
+        province_code: activePriceTarget!.provinceCode,
+        q: activePriceTarget!.q,
+        lat: activePriceTarget!.lat,
+        lng: activePriceTarget!.lng,
+        radius_km: 2.5,
+      }),
+    enabled: Boolean(canStatePrice && activePriceTarget && inspectorTab === "detail"),
+    staleTime: 1000 * 60 * 5,
+  });
 
   const { data: historyItems = [], isLoading: loadingHistory } = useQuery({
     queryKey: ["location-history"],
@@ -1267,6 +1332,116 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                 <p className="text-[11px] text-[#475569] leading-relaxed">
                   Click trực tiếp lên ảnh vệ tinh để xem tọa độ VN-2000, tên đường gần nhất, diện tích từng lô và giá đất Nhà nước (nếu đã đồng bộ).
                 </p>
+              </div>
+            )}
+
+            {/* E. Live Dual-Price Decision Card: Area Seller Average vs Official State Decision */}
+            {canStatePrice && activePriceTarget && (
+              <div className="rounded-2xl border-[1.5px] border-[#0D2542] bg-white overflow-hidden shadow-[0_3px_0_rgba(13,37,66,0.12)]">
+                <div className="px-3.5 py-2 bg-[#FFFBE0] border-b border-[#0D2542]/20 flex items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-extrabold text-[#0D2542] uppercase">
+                    GIÁ NGƯỜI BÁN KHU VỰC vs GIÁ NHÀ NƯỚC
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("market")}
+                    className="text-[10px] font-extrabold text-[#0284C7] hover:underline cursor-pointer"
+                  >
+                    Bảng đầy đủ →
+                  </button>
+                </div>
+
+                <div className="p-3.5 space-y-2.5 text-xs">
+                  {loadingLiveBenchmark ? (
+                    <div className="py-3 flex items-center gap-2 text-[#475569] text-[11px]">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0284C7]" />
+                      Đang tổng hợp tin rao bán thực tế quanh {activePriceTarget.label}...
+                    </div>
+                  ) : livePriceBenchmark ? (
+                    <>
+                      <div className="grid grid-cols-2 gap-2 tabular-data">
+                        <div className="rounded-xl bg-[#EFF8FF] border border-[#BAE6FD] p-2.5">
+                          <div className="text-[10px] font-semibold text-[#475569]">
+                            TB Người đăng bán ({livePriceBenchmark.market_seller_average.sample_count} tin)
+                          </div>
+                          <div className="text-sm font-black text-[#0284C7] font-mono mt-0.5">
+                            {livePriceBenchmark.market_seller_average.avg_vnd_sqm
+                              ? formatVnd(livePriceBenchmark.market_seller_average.avg_vnd_sqm)
+                              : "Chưa đủ tin"}
+                          </div>
+                          {livePriceBenchmark.market_seller_average.median_vnd_sqm && (
+                            <div className="text-[10px] text-[#475569] font-mono mt-0.5">
+                              Trung vị: {formatVnd(livePriceBenchmark.market_seller_average.median_vnd_sqm)}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-2.5">
+                          <div className="text-[10px] font-semibold text-[#047857]">
+                            Giá chính thống NN (VT1)
+                          </div>
+                          <div className="text-sm font-black text-[#065F46] font-mono mt-0.5">
+                            {livePriceBenchmark.official_state_price.avg_vt1_vnd_sqm
+                              ? formatVnd(livePriceBenchmark.official_state_price.avg_vt1_vnd_sqm)
+                              : "Chưa nạp QĐ"}
+                          </div>
+                          <div className="text-[10px] text-[#047857] truncate mt-0.5">
+                            {livePriceBenchmark.official_state_price.decisions[0]?.legal_document ||
+                              "Không tự chế giá NN"}
+                          </div>
+                        </div>
+                      </div>
+
+                      {livePriceBenchmark.decision_comparison.has_both_benchmarks &&
+                        livePriceBenchmark.decision_comparison.market_to_state_ratio !== null && (
+                          <div className="rounded-xl bg-[#F8FCFF] border border-[#0D2542]/15 px-2.5 py-1.5 text-[11px] text-[#0D2542]">
+                            Chênh lệch:{" "}
+                            <strong className="font-mono">
+                              {livePriceBenchmark.decision_comparison.market_to_state_ratio}×
+                            </strong>{" "}
+                            <span className="text-[#475569]">
+                              ({(livePriceBenchmark.decision_comparison.market_vs_state_diff_pct ?? 0) >= 0 ? "+" : ""}
+                              {livePriceBenchmark.decision_comparison.market_vs_state_diff_pct}% so với VT1 Nhà nước)
+                            </span>
+                          </div>
+                        )}
+
+                      {/* 3 Closest Verifiable Real Seller Listings */}
+                      {livePriceBenchmark.market_seller_average.sample_listings.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="text-[10.5px] font-extrabold text-[#0D2542]">
+                            Tin người dân đang rao quanh đây (bấm kiểm chứng):
+                          </div>
+                          {livePriceBenchmark.market_seller_average.sample_listings.slice(0, 3).map((ad) => (
+                            <a
+                              key={ad.list_id}
+                              href={ad.listing_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="block rounded-xl border border-[#E0F2FE] hover:border-[#0284C7] hover:bg-[#F8FCFF] p-2 transition-colors"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="text-[11px] font-bold text-[#0D2542] line-clamp-1">{ad.subject}</span>
+                                <span className="shrink-0 font-mono text-[10.5px] font-extrabold text-[#0284C7] tabular-data">
+                                  {formatVnd(ad.price_vnd_sqm)}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 flex items-center justify-between gap-2 text-[10px] text-[#64748B]">
+                                <span className="truncate">
+                                  {ad.category_vi} · {ad.size_sqm} m²
+                                  {ad.distance_m !== null ? ` · cách ${(ad.distance_m / 1000).toFixed(1)}km` : ""}
+                                </span>
+                                <span className="shrink-0 text-[#0284C7] font-bold inline-flex items-center gap-0.5">
+                                  Tin gốc <ExternalLink className="w-2.5 h-2.5" />
+                                </span>
+                              </div>
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ) : null}
+                </div>
               </div>
             )}
           </div>
