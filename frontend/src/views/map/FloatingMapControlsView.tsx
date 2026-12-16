@@ -17,6 +17,7 @@ import {
   Route,
   Ruler,
   Satellite,
+  ScanLine,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -26,6 +27,7 @@ import {
 } from "lucide-react";
 
 import { useWorkspaceController } from "@/controllers/workspace.controller";
+import { RedBookCoordinateModal } from "@/views/map/RedBookCoordinateModalView";
 import { LAND_USE_BY_CODE, LAND_USE_TT08 } from "@/models/land-use.model";
 import { useAuthStore } from "@/models/auth.store";
 import { useMapStore } from "@/models/map.store";
@@ -78,6 +80,7 @@ export function FloatingMapControls() {
   } = useMapStore();
 
   const [layerPanelOpen, setLayerPanelOpen] = useState(false);
+  const [coordModalOpen, setCoordModalOpen] = useState(false);
   const [legendExpanded, setLegendExpanded] = useState(true);
   const [wmsModalOpen, setWmsModalOpen] = useState(false);
   const [wmsName, setWmsName] = useState("");
@@ -160,6 +163,24 @@ export function FloatingMapControls() {
         >
           {isScanningMicro ? <Loader2 className="w-4 h-4 animate-spin" /> : <Radar className="w-4 h-4" />}
           <span>{isScanningMicro ? "Đang quét..." : "Quét Đường & Lô"}</span>
+        </button>
+
+        {/* Direct On-Map Sổ đỏ VN-2000 / WGS-84 Coordinate Jump Button */}
+        <button
+          type="button"
+          onClick={() => {
+            setLayerPanelOpen(false);
+            setCoordModalOpen((v) => !v);
+          }}
+          title="Nhập tọa độ góc ranh Sổ đỏ VN-2000 hoặc GPS để vẽ & bay thẳng tới đúng vị trí"
+          className={`h-[38px] px-3.5 rounded-full border-[1.5px] border-[#0D2542] text-xs font-extrabold inline-flex items-center gap-2 shadow-[0_2px_0_#0D2542] transition-colors cursor-pointer ${
+            coordModalOpen
+              ? "bg-[#0D2542] text-[#FFF6BC]"
+              : "bg-white hover:bg-[#EFF8FF] text-[#0D2542]"
+          }`}
+        >
+          <ScanLine className="w-4 h-4 text-[#0284C7]" />
+          <span>Nhập tọa độ Sổ đỏ</span>
         </button>
 
         {/* Compact Vertical Tool Pill Stack */}
@@ -248,6 +269,9 @@ export function FloatingMapControls() {
           )}
         </div>
       </div>
+
+      {/* Direct On-Map Sổ đỏ VN-2000 / WGS-84 Floating Coordinate Drawer */}
+      <RedBookCoordinateModal open={coordModalOpen} onClose={() => setCoordModalOpen(false)} />
 
       {/* Layer Popover Anchored Cleanly Right of the Left Tool Dock */}
       {layerPanelOpen && (

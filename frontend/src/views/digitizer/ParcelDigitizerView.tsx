@@ -21,6 +21,7 @@ import {
   ProvenanceCard,
 } from "@/views/shared/PrimitivesView";
 import { ApiError, diachinhApi } from "@/controllers/api.controller";
+import { useWorkspaceController } from "@/controllers/workspace.controller";
 import { LAND_USE_TT08 } from "@/models/land-use.model";
 import { PROVINCES_34, formatMeridianDMS, getProvinceByCode } from "@/models/province.model";
 import { useAuthStore } from "@/models/auth.store";
@@ -64,8 +65,9 @@ const GEODETIC_BENCHMARK_PRESETS = [
     ],
   },
   {
-    label: "Mốc kiểm chuẩn Lâm Đồng (L₀ 107°45')",
+    label: "Mốc kiểm chuẩn Đà Lạt – Lâm Đồng (L₀ 107°45')",
     province_code: "VN-LD",
+    meridian: 107.75,
     vertices: [
       { x_northing: "1320570.00", y_easting: "576950.00" },
       { x_northing: "1320570.00", y_easting: "576970.00" },
@@ -73,15 +75,24 @@ const GEODETIC_BENCHMARK_PRESETS = [
       { x_northing: "1320585.00", y_easting: "576950.00" },
     ],
   },
+  {
+    label: "Mốc kiểm chuẩn TX. La Gi – Bình Thuận (L₀ 108°30')",
+    province_code: "VN-LD",
+    meridian: 108.5,
+    vertices: [
+      { x_northing: "1179997.72", y_easting: "420250.60" },
+      { x_northing: "1179997.72", y_easting: "420265.60" },
+      { x_northing: "1180017.72", y_easting: "420265.60" },
+      { x_northing: "1180017.72", y_easting: "420250.60" },
+    ],
+  },
 ];
 
 export function ParcelDigitizerView() {
   const hasPermission = useAuthStore((s) => s.hasPermission);
+  const { jumpToAnalyzedParcel, jumpToSingleCoordinate } = useWorkspaceController();
   const {
     selectedProvinceCode,
-    selectProvince,
-    setActiveParcel,
-    setActiveTab,
     digitizerPrefillVertices,
     clearDigitizerPrefill,
   } = useMapStore();
@@ -90,6 +101,9 @@ export function ParcelDigitizerView() {
   const province = getProvinceByCode(provinceCode);
   const [districtCode, setDistrictCode] = useState<number | null>(null);
   const [wardName, setWardName] = useState("");
+  const [customNote, setCustomNote] = useState("");
+  const [autoFlyToMap, setAutoFlyToMap] = useState(true);
+  const [saveToHistory, setSaveToHistory] = useState(true);
 
   const { data: divisions } = useQuery({
     queryKey: ["province-divisions", provinceCode],
@@ -224,8 +238,30 @@ export function ParcelDigitizerView() {
       }))
       .filter((v) => Number.isFinite(v.x_northing) && Number.isFinite(v.y_easting));
 
+    if (parsedVerts.length === 1) {
+      // Allow 1-point VN-2000 Sổ đỏ coordinate jump directly onto the map!
+      setSubmitting(true);
+      try {
+        await jumpToSingleCoordinate({
+          mode: "VN2000",
+          provinceCode,
+          centralMeridianDeg: parseFloat(meridianOverride) || province.central_meridian_deg,
+          zoneWidthDeg: zoneWidth,
+          xOrLat: parsedVerts[0].x_northing,
+          yOrLng: parsedVerts[0].y_easting,
+          label: customNote.trim() || `Sổ đỏ · Tờ ${mapSheetNo} / Thửa ${parcelNo}`,
+          saveToHistory,
+        });
+      } catch (err) {
+        setErrorMsg(err instanceof ApiError ? err.message : "Lỗi định vị điểm tọa độ VN-2000.");
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     if (parsedVerts.length < 3) {
-      setErrorMsg("Cần tối thiểu 3 điểm tọa độ VN-2000 hợp lệ để khép kín thửa đất.");
+      setErrorMsg("Cần tối thiểu 3 điểm tọa độ VN-2000 để vẽ đa giác (hoặc để đúng 1 điểm để bay thẳng tới 1 vị trí đơn).");
       return;
     }
 
@@ -242,8 +278,11 @@ export function ParcelDigitizerView() {
         vertices: parsedVerts,
       });
       setResult(analyzed);
-      selectProvince(provinceCode);
-      setActiveParcel(analyzed);
+      await jumpToAnalyzedParcel(analyzed, {
+        switchToMap: autoFlyToMap,
+        saveToHistory,
+        customNote: customNote || (wardName ? `${wardName}, ${province.short_name}` : ""),
+      });
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "Lỗi phân tích tọa độ thửa đất.");
     } finally {
@@ -269,12 +308,15 @@ export function ParcelDigitizerView() {
         <div className="flex flex-wrap gap-1.5">
           {GEODETIC_BENCHMARK_PRESETS.map((preset) => (
             <button
-              key={preset.province_code}
+              key={preset.label}
               type="button"
               onClick={() => {
                 handleProvinceChange(preset.province_code);
+                if ("meridian" in preset && preset.meridian) {
+                  setMeridianOverride(String(preset.meridian));
+                }
                 setRows(preset.vertices);
-                setWarnings([`Đã nạp ${preset.label} (mốc thử nghiệm tọa độ trắc địa).`]);
+                setWarnings([`Đã nạp ${preset.label} (mốc thử nghiệm tọa độ trắc địa chuẩn < 0.01m).`]);
               }}
               className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#EBF5FB] border border-[#D4E6F1] text-[11px] font-medium text-[#1B4965] cursor-pointer"
             >
@@ -535,13 +577,48 @@ export function ParcelDigitizerView() {
             </div>
           </div>
 
+          <div className="rounded-xl bg-[#FFFBE0] border border-[#0D2542]/20 p-3 space-y-2">
+            <div>
+              <label className="block text-[11px] font-bold text-[#0D2542] mb-1">
+                Ghi chú vị trí ghim lên Bản đồ &amp; Lịch sử (tùy chọn)
+              </label>
+              <input
+                type="text"
+                value={customNote}
+                onChange={(e) => setCustomNote(e.target.value)}
+                placeholder="VD: Sổ đỏ Xã Tân Hải · Lô mặt tiền đường ĐT719B"
+                className="w-full min-h-[38px] px-3 rounded-lg border border-[#B7D7EC] bg-white text-xs text-[#0D2542]"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-4 text-xs text-[#0D2542] font-semibold">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoFlyToMap}
+                  onChange={(e) => setAutoFlyToMap(e.target.checked)}
+                  className="w-4 h-4 accent-[#0284C7]"
+                />
+                <span>Tự động mở Bản đồ &amp; bay thẳng tới đúng thửa đất</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={saveToHistory}
+                  onChange={(e) => setSaveToHistory(e.target.checked)}
+                  className="w-4 h-4 accent-[#0284C7]"
+                />
+                <span>Ghim lưu vào Lịch sử</span>
+              </label>
+            </div>
+          </div>
+
           <button
             type="submit"
             disabled={submitting}
-            className="w-full min-h-[46px] rounded-xl bg-[#5BA4CF] hover:bg-[#3D8BBE] disabled:opacity-60 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            className="w-full min-h-[46px] rounded-xl bg-[#0D2542] hover:bg-[#1B4965] disabled:opacity-60 text-[#FFF6BC] font-extrabold text-sm inline-flex items-center justify-center gap-2 transition-colors shadow-[0_3px_0_rgba(2,132,199,0.35)] cursor-pointer"
           >
             {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Compass className="w-4 h-4" />}
-            Định vị lên Vệ tinh Google Maps &amp; Tính chồng lấn
+            Định vị Sổ đỏ, Vẽ ranh &amp; Bay thẳng tới vị trí trên Bản đồ →
           </button>
         </form>
 
@@ -563,11 +640,17 @@ export function ParcelDigitizerView() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setActiveTab("map")}
-                  className="px-3 py-2 rounded-xl bg-[#5BA4CF] hover:bg-[#3D8BBE] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  onClick={() =>
+                    void jumpToAnalyzedParcel(result, {
+                      switchToMap: true,
+                      saveToHistory: false,
+                      customNote,
+                    })
+                  }
+                  className="px-3 py-2 rounded-xl bg-[#0D2542] hover:bg-[#1B4965] text-[#FFF6BC] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <MapPin className="w-3.5 h-3.5" />
-                  Xem trên Vệ tinh
+                  Bay tới đúng thửa trên Bản đồ
                 </button>
               </div>
 

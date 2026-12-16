@@ -712,34 +712,34 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
             source: "selected-lot-connector-src",
             paint: { "line-color": "#0284C7", "line-width": 2.6, "line-dasharray": [2, 1.5] },
           },
-          // Active Digitized VN-2000 Parcel (2D + 3D elevated slab)
+          // Active Digitized VN-2000 Sổ đỏ Parcel (Crisp Butter-Cream Fill + Bold Navy Border + Corner Nodes)
           {
             id: "parcel-fill",
             type: "fill",
             source: "parcel-src",
-            paint: { "fill-color": "#6CB7EC", "fill-opacity": 0.36 },
+            paint: { "fill-color": "#FFF6BC", "fill-opacity": 0.42 },
           },
           {
             id: "parcel-casing",
             type: "line",
             source: "parcel-src",
-            paint: { "line-color": "#FFFFFF", "line-width": 4.8 },
+            paint: { "line-color": "#FFFFFF", "line-width": 5.5 },
           },
           {
             id: "parcel-line",
             type: "line",
             source: "parcel-src",
-            paint: { "line-color": "#0D2542", "line-width": 2.4 },
+            paint: { "line-color": "#DC2626", "line-width": 3.0 },
           },
           {
             id: "parcel-corners",
             type: "circle",
             source: "parcel-corners-src",
             paint: {
-              "circle-radius": 4.5,
+              "circle-radius": 6,
               "circle-color": "#FFF6BC",
               "circle-stroke-color": "#0D2542",
-              "circle-stroke-width": 2,
+              "circle-stroke-width": 2.2,
             },
           },
           // Focus Pin
@@ -995,6 +995,28 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     ro.observe(containerRef.current);
     mapRef.current = map;
 
+    // Ensure pending parcel / Sổ đỏ coordinate fly-to executes cleanly right after map mounts from another tab!
+    map.once("load", () => {
+      const pending = useMapStore.getState().flyToTarget;
+      if (!pending) return;
+      map.resize();
+      const bb = pending.bbox;
+      if (bb && bb.length === 4) {
+        const span = Math.max(Math.abs(bb[2] - bb[0]), Math.abs(bb[3] - bb[1]));
+        if (Number.isFinite(span) && span > 0.00005 && span < 5.0) {
+          map.fitBounds(
+            [
+              [bb[0], bb[1]],
+              [bb[2], bb[3]],
+            ],
+            { padding: { top: 100, bottom: 80, left: 80, right: 80 }, maxZoom: pending.zoom, duration: 420 }
+          );
+          return;
+        }
+      }
+      map.easeTo({ center: [pending.lng, pending.lat], zoom: pending.zoom, duration: 380 });
+    });
+
     return () => {
       if (vpTimerRef.current) clearTimeout(vpTimerRef.current);
       ro.disconnect();
@@ -1189,7 +1211,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
       const lngSpan = Math.abs(maxLng - minLng);
       const latSpan = Math.abs(maxLat - minLat);
       const span = Math.max(lngSpan, latSpan);
-      if (Number.isFinite(span) && span > 0.0004 && span < 5.0) {
+      if (Number.isFinite(span) && span > 0.00005 && span < 5.0) {
         map.fitBounds(
           [
             [minLng, minLat],
@@ -1703,9 +1725,31 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
         }
       }
       if (showParcelLayer && activeParcel) {
+        // Prominent Sổ đỏ Centroid Badge
+        addLabelMarker(
+          activeParcel.geometry.centroid_wgs84.lng,
+          activeParcel.geometry.centroid_wgs84.lat,
+          `★ Sổ đỏ · Tờ ${activeParcel.map_sheet_no} / Thửa ${activeParcel.parcel_no} · ${activeParcel.geometry.area_sqm.toLocaleString("vi-VN")} m²`,
+          "cream",
+          -20
+        );
+        // Exact per-edge dimension labels (m)
         for (const edge of activeParcel.geometry.edges) {
           addLabelMarker(edge.midpoint_wgs84[0], edge.midpoint_wgs84[1], `${edge.length_m.toFixed(2)}m`, "white", 0);
         }
+        // Numbered corner vertex pins (Đ1, Đ2, Đ3, Đ4...)
+        const cornerRing = activeParcel.geometry.wgs84_ring.slice(0, -1);
+        cornerRing.forEach((coord, idx) => {
+          const el = document.createElement("div");
+          el.style.pointerEvents = "none";
+          el.className =
+            "px-1.5 py-0.5 rounded-full bg-[#0D2542] text-[#FFF6BC] border border-white text-[9.5px] font-mono font-black leading-none shadow-xs";
+          el.textContent = `Đ${idx + 1}`;
+          const m = new maplibregl.Marker({ element: el, offset: [0, -14] })
+            .setLngLat([coord[0], coord[1]])
+            .addTo(map);
+          markersRef.current.push(m);
+        });
       }
 
       // Render crisp Polylabel Thông tư 08/2024 planning code badges (ODT, TMD, TSC, DGT, DKV, CLN, LUC...)

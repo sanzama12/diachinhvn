@@ -157,6 +157,17 @@ interface MapWorkspaceState {
 
   activeParcel: AnalyzedParcelResult | null;
   setActiveParcel: (parcel: AnalyzedParcelResult | null) => void;
+  focusCoordinatePoint: (params: {
+    lat: number;
+    lng: number;
+    provinceCode: string;
+    label: string;
+    subtitle?: string;
+    vn2000X?: number;
+    vn2000Y?: number;
+    meridianDeg?: number;
+    zoom?: number;
+  }) => void;
 
   selectedLandCode: LandUseCodeSpec | null;
   setSelectedLandCode: (spec: LandUseCodeSpec | null) => void;
@@ -519,19 +530,100 @@ export const useMapStore = create<MapWorkspaceState>((set) => ({
 
   activeParcel: null,
   setActiveParcel: (activeParcel) =>
-    set((state) => ({
-      activeParcel,
-      inspectorTab: activeParcel ? "detail" : state.inspectorTab,
-      inspectorOpen: activeParcel ? true : state.inspectorOpen,
-      flyToTarget: activeParcel
-        ? {
-            lng: activeParcel.geometry.centroid_wgs84.lng,
-            lat: activeParcel.geometry.centroid_wgs84.lat,
-            zoom: 18,
-            nonce: Date.now(),
-          }
-        : state.flyToTarget,
-    })),
+    set((state) => {
+      if (!activeParcel) {
+        return { activeParcel: null };
+      }
+      const prov = getProvinceByCode(activeParcel.province_code);
+      const ring = activeParcel.geometry.wgs84_ring || [];
+      let bbox: [number, number, number, number] | null = null;
+      if (ring.length >= 3) {
+        const lngs = ring.map((p) => p[0]);
+        const lats = ring.map((p) => p[1]);
+        const pad = 0.00028; // ~30m margin so parcel fills the screen crisply at Z19–Z20
+        bbox = [
+          Math.min(...lngs) - pad,
+          Math.min(...lats) - pad,
+          Math.max(...lngs) + pad,
+          Math.max(...lats) + pad,
+        ];
+      }
+      const cLat = activeParcel.geometry.centroid_wgs84.lat;
+      const cLng = activeParcel.geometry.centroid_wgs84.lng;
+      return {
+        selectedProvinceCode: prov.province_code,
+        selectedProvince: prov,
+        activeParcel,
+        showParcelLayer: true,
+        // Clear competing selections so the exact Sổ đỏ parcel takes full spotlight on the map!
+        selectedStreet: null,
+        selectedFootprint: null,
+        inspectedPoint: null,
+        locatedLocality: null,
+        inspectorTab: "detail",
+        inspectorOpen: true,
+        mapCenter: { lat: cLat, lng: cLng, zoom: 19 },
+        flyToTarget: {
+          lng: cLng,
+          lat: cLat,
+          zoom: 19.5,
+          bbox,
+          nonce: Date.now(),
+        },
+      };
+    }),
+
+  focusCoordinatePoint: ({ lat, lng, provinceCode, label, subtitle, vn2000X, vn2000Y, meridianDeg, zoom = 19 }) =>
+    set(() => {
+      const prov = getProvinceByCode(provinceCode);
+      const effMeridian = meridianDeg ?? prov.central_meridian_deg;
+      const computedVn = wgs84ToVn2000Client(lat, lng, effMeridian, prov.zone_width_deg);
+      const finalX = vn2000X ?? Number(computedVn.x_northing.toFixed(3));
+      const finalY = vn2000Y ?? Number(computedVn.y_easting.toFixed(3));
+      return {
+        activeTab: "map",
+        selectedProvinceCode: prov.province_code,
+        selectedProvince: prov,
+        activeParcel: null,
+        selectedStreet: null,
+        selectedFootprint: null,
+        inspectedPoint: null,
+        activeBoundaryGeoJson: null,
+        locatedLocality: {
+          found: true,
+          queryLabel: label,
+          display_name: subtitle || `Tọa độ Sổ đỏ · VN-2000 (${effMeridian}°): X ${finalX.toFixed(2)}, Y ${finalY.toFixed(2)}`,
+          place_type: "PARCEL",
+          lat: Number(lat.toFixed(7)),
+          lng: Number(lng.toFixed(7)),
+          bbox: null,
+          boundary_geojson: null,
+          recommended_zoom: zoom,
+          resolved_province_code: prov.province_code,
+          resolved_province_name: prov.name_vi,
+          vn2000: {
+            x_northing: finalX,
+            y_easting: finalY,
+            central_meridian_deg: effMeridian,
+          },
+          spatial_index: {
+            quadkey_l16: latLngToQuadkeyClient(lat, lng, 16),
+            h3_res8: latLngToH3Client(lat, lng, 8),
+          },
+          source: "Tọa độ Sổ đỏ VN-2000 / WGS-84 (Helmert 7 tham số)",
+        },
+        inspectorTab: "detail",
+        inspectorOpen: true,
+        mapCenter: { lat, lng, zoom },
+        flyToTarget: {
+          lng,
+          lat,
+          zoom,
+          bbox: null,
+          nonce: Date.now(),
+        },
+      };
+    }),
 
   selectedLandCode: null,
   setSelectedLandCode: (selectedLandCode) => set({ selectedLandCode, inspectorOpen: true, inspectorTab: "planning" }),

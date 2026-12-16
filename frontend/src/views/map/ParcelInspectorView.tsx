@@ -1364,20 +1364,46 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
               </div>
             )}
 
-            {/* D. Active Digitized VN-2000 Parcel */}
+            {/* D. Active Digitized VN-2000 Sổ đỏ Parcel */}
             {activeParcel && (
-              <div className="rounded-2xl border border-[#0284C7] bg-[#F8FCFF] p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Compass className="w-4 h-4 text-[#0284C7]" />
-                    <div className="text-xs font-bold text-[#0C4A6E]">
-                      Thửa đã định vị · Tờ {activeParcel.map_sheet_no} / Thửa {activeParcel.parcel_no}
+              <div className="rounded-2xl border-[1.5px] border-[#0D2542] bg-white p-4 space-y-3 shadow-[0_3px_0_rgba(13,37,66,0.14)]">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#FFF6BC] border border-[#0D2542]/40 text-[#0D2542] text-[10px] font-extrabold">
+                      ★ TỌA ĐỘ SỔ ĐỎ VN-2000 (L₀ {activeParcel.central_meridian_deg}°)
+                    </span>
+                    <div className="text-sm font-black text-[#0D2542] mt-1">
+                      Tờ {activeParcel.map_sheet_no} / Thửa {activeParcel.parcel_no} · {activeParcel.province_name}
                     </div>
                   </div>
-                  <span className="font-mono text-xs font-bold text-[#0C4A6E] tabular-data">
+                  <span className="px-2.5 py-1 rounded-lg bg-[#EFF8FF] border border-[#BAE6FD] font-mono text-xs font-black text-[#0D2542] tabular-data shrink-0">
                     {activeParcel.geometry.area_sqm.toLocaleString("vi-VN")} m²
                   </span>
                 </div>
+
+                <div className="rounded-xl bg-[#F8FCFF] border border-[#BAE6FD] p-2.5 text-[11px] font-mono tabular-data space-y-1">
+                  <div className="text-[#0D2542] font-bold">
+                    Tâm VN-2000: X {activeParcel.geometry.centroid_vn2000.x_northing.toFixed(2)} · Y{" "}
+                    {activeParcel.geometry.centroid_vn2000.y_easting.toFixed(2)}
+                  </div>
+                  <div className="text-[#475569]">
+                    WGS-84: {activeParcel.geometry.centroid_wgs84.lat.toFixed(6)},{" "}
+                    {activeParcel.geometry.centroid_wgs84.lng.toFixed(6)} · Chu vi {activeParcel.geometry.perimeter_m}m
+                  </div>
+                </div>
+
+                {/* Per-edge dimensions */}
+                <div className="flex flex-wrap gap-1.5">
+                  {activeParcel.geometry.edges.map((ed) => (
+                    <span
+                      key={ed.edge_index}
+                      className="px-2 py-0.5 rounded-md bg-[#F0F9FF] border border-[#BAE6FD] font-mono text-[10.5px] font-bold text-[#0D2542] tabular-data"
+                    >
+                      Đ{ed.from_vertex}→Đ{ed.to_vertex}: {ed.length_m.toFixed(2)}m
+                    </span>
+                  ))}
+                </div>
+
                 {activeParcel.zoning_overlay.has_official_zoning_coverage ? (
                   activeParcel.zoning_overlay.overlaps.map((ov) => (
                     <div key={ov.zoning_id} className="rounded-xl bg-white border border-[#BAE6FD] p-2.5 text-xs space-y-1">
@@ -1394,9 +1420,63 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                   ))
                 ) : (
                   <p className="text-[11px] text-[#475569]">
-                    Chu vi: <strong>{activeParcel.geometry.perimeter_m} m</strong> · Chưa có lớp quy hoạch vector nguồn chính thức phủ tọa độ này.
+                    Đã vẽ chuẩn {activeParcel.geometry.vertex_count} đỉnh góc ranh lên ảnh vệ tinh. Bấm tab <strong>Quy hoạch</strong> để xem trạng thái nguồn `.gov.vn`.
                   </p>
                 )}
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ring = activeParcel.geometry.wgs84_ring;
+                      const lngs = ring.map((p) => p[0]);
+                      const lats = ring.map((p) => p[1]);
+                      const pad = 0.00028;
+                      triggerFlyTo(
+                        activeParcel.geometry.centroid_wgs84.lng,
+                        activeParcel.geometry.centroid_wgs84.lat,
+                        19.5,
+                        [Math.min(...lngs) - pad, Math.min(...lats) - pad, Math.max(...lngs) + pad, Math.max(...lats) + pad]
+                      );
+                    }}
+                    className="h-[36px] rounded-xl bg-[#0EA5E9] hover:bg-[#0284C7] text-white text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Compass className="w-3.5 h-3.5" />
+                    Phóng sát thửa này
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      saveSpotToHistory({
+                        key: `parcel-${activeParcel.map_sheet_no}-${activeParcel.parcel_no}`,
+                        provinceCode: activeParcel.province_code,
+                        provinceName: activeParcel.province_name,
+                        title: `Sổ đỏ · Tờ ${activeParcel.map_sheet_no} / Thửa ${activeParcel.parcel_no} (${activeParcel.geometry.area_sqm} m²)`,
+                        subtitle: `VN-2000 (${activeParcel.central_meridian_deg}°): X ${activeParcel.geometry.centroid_vn2000.x_northing.toFixed(1)}, Y ${activeParcel.geometry.centroid_vn2000.y_easting.toFixed(1)}`,
+                        placeType: "PARCEL",
+                        lat: activeParcel.geometry.centroid_wgs84.lat,
+                        lng: activeParcel.geometry.centroid_wgs84.lng,
+                        zoom: 19,
+                        vnX: activeParcel.geometry.centroid_vn2000.x_northing,
+                        vnY: activeParcel.geometry.centroid_vn2000.y_easting,
+                        meridian: activeParcel.central_meridian_deg,
+                        isPinned: true,
+                      })
+                    }
+                    className="h-[36px] rounded-xl bg-[#EFF8FF] hover:bg-[#E0F2FE] border border-[#0D2542]/25 text-[#0D2542] text-[11.5px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {savedFeedback === `parcel-${activeParcel.map_sheet_no}-${activeParcel.parcel_no}` ? (
+                      <>
+                        <BookmarkCheck className="w-3.5 h-3.5 text-[#059669]" /> Đã ghim lưu
+                      </>
+                    ) : (
+                      <>
+                        <Bookmark className="w-3.5 h-3.5" /> Ghim Lịch sử
+                      </>
+                    )}
+                  </button>
+                </div>
+
                 <button
                   type="button"
                   onClick={() =>
