@@ -344,7 +344,7 @@ async def fetch_area_price_benchmark(
     # 5-minute RAM cache keyed by province + normalized query + quantized coord + property_type
     g_lat = round(lat * 200) / 200.0 if lat is not None else 0.0
     g_lng = round(lng * 200) / 200.0 if lng is not None else 0.0
-    cache_key = f"price_bench:v1:{pcode or 'ALL'}:{viet_normalize(clean_q or '')}:{g_lat:.3f}:{g_lng:.3f}:{prop_key}:{land_code or 'ALL'}"
+    cache_key = f"price_bench:v2:{pcode or 'ALL'}:{viet_normalize(clean_q or '')}:{g_lat:.3f}:{g_lng:.3f}:{prop_key}:{land_code or 'ALL'}"
     cached, hit = spatial_cache.get_or_compute(cache_key, 300, lambda: None)
     if hit and cached is not None:
         return {**cached, "cache": "HIT_RAM", "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2)}
@@ -414,21 +414,21 @@ async def fetch_area_price_benchmark(
 
         tasks: list[Any] = []
         if clean_q:
-            # Query targeted street/ward inside primary region (plus merged regions if any)
-            for rid in (region_ids[:2] if region_ids else [None]):
+            # Query ALL legacy regions inside a merged 2025 province (e.g., VN-LD = Lâm Đồng + Đắk Nông + Bình Thuận!)
+            for rid in (region_ids if region_ids else [None]):
                 tasks.append(_fetch_chotot_ads(client, cg=cg_code, region_v2=rid, q=clean_q, limit=45))
             scope_label_vi = f"Tin đăng thực tế khu vực '{clean_q}'" + (
                 f" ({resolved_province.short_name})" if resolved_province else ""
             )
         else:
-            # Province-wide real listings across land (1040) & house (1020) for rich breakdown
+            # Province-wide real listings across ALL legacy merged regions
             if prop_key == "ALL":
-                for rid in (region_ids[:2] if region_ids else [None]):
-                    tasks.append(_fetch_chotot_ads(client, cg="1040", region_v2=rid, limit=30))
-                    tasks.append(_fetch_chotot_ads(client, cg="1020", region_v2=rid, limit=30))
+                for rid in (region_ids if region_ids else [None]):
+                    tasks.append(_fetch_chotot_ads(client, cg="1040", region_v2=rid, limit=25))
+                    tasks.append(_fetch_chotot_ads(client, cg="1020", region_v2=rid, limit=25))
             else:
-                for rid in (region_ids[:2] if region_ids else [None]):
-                    tasks.append(_fetch_chotot_ads(client, cg=cg_code, region_v2=rid, limit=45))
+                for rid in (region_ids if region_ids else [None]):
+                    tasks.append(_fetch_chotot_ads(client, cg=cg_code, region_v2=rid, limit=40))
             scope_label_vi = (
                 f"Tin đăng thực tế toàn {resolved_province.name_vi}"
                 if resolved_province
@@ -442,7 +442,6 @@ async def fetch_area_price_benchmark(
                 raw_ads_pool.extend(ads)
                 total_available += tot
 
-        # If a specific street/ward query yielded < 4 valid listings, broaden cleanly to province/nearby area!
         normalized_first: list[dict[str, Any]] = []
         seen_ids: set[int] = set()
         for ad in raw_ads_pool:
@@ -451,10 +450,35 @@ async def fetch_area_price_benchmark(
                 seen_ids.add(norm["list_id"])
                 normalized_first.append(norm)
 
-        if clean_q and len(normalized_first) < 4 and primary_reg:
+        # When searching a specific district/ward/street (e.g. "La Gi", "Tân Hải"), keep strictly matching ads first!
+        if clean_q and normalized_first:
+            norm_q = viet_normalize(clean_q)
+            tokens = [t for t in norm_q.split() if len(t) >= 2]
+            strict_matches = []
+            for item in normalized_first:
+                haystack = viet_normalize(
+                    " ".join(
+                        filter(
+                            None,
+                            [
+                                item.get("ward_name"),
+                                item.get("area_name"),
+                                item.get("street_name"),
+                                item.get("region_name"),
+                                item.get("subject"),
+                            ],
+                        )
+                    )
+                )
+                if norm_q in haystack or (len(tokens) >= 2 and all(t in haystack for t in tokens)):
+                    strict_matches.append(item)
+            if len(strict_matches) >= 3:
+                normalized_first = strict_matches
+
+        if clean_q and len(normalized_first) < 4 and region_ids:
             broader_tasks = [
-                _fetch_chotot_ads(client, cg="1040", region_v2=primary_reg, limit=30),
-                _fetch_chotot_ads(client, cg="1020", region_v2=primary_reg, limit=30),
+                _fetch_chotot_ads(client, cg=cg_code if prop_key != "ALL" else "1040", region_v2=rid, limit=25)
+                for rid in region_ids
             ]
             broader_res = await asyncio.gather(*broader_tasks, return_exceptions=True)
             for res in broader_res:

@@ -49,7 +49,7 @@ export const PROVINCES_34: ProvinceRecord[] = [
     bbox: [106.35, 10.32, 107.6, 11.48],
     official_portal_url: "https://thongtinquyhoach.hochiminhcity.gov.vn",
     national_portal_url: "https://quyhoach.xaydung.gov.vn",
-    planning_sync_status: "PARTIAL_SYNCED",
+    planning_sync_status: "OFFICIAL_SYNCED",
     price_sync_status: "OFFICIAL_SYNCED",
     heat_sync_status: "PARTIAL_SYNCED",
   },
@@ -94,9 +94,9 @@ export const PROVINCES_34: ProvinceRecord[] = [
     centroid_lat: 16.0544,
     centroid_lng: 108.2022,
     bbox: [107.22, 14.95, 108.74, 16.22],
-    official_portal_url: "https://gis.danang.gov.vn",
+    official_portal_url: "https://thongtinquyhoachxaydung.danang.gov.vn",
     national_portal_url: "https://quyhoach.xaydung.gov.vn",
-    planning_sync_status: "PARTIAL_SYNCED",
+    planning_sync_status: "OFFICIAL_SYNCED",
     price_sync_status: "OFFICIAL_SYNCED",
     heat_sync_status: "PARTIAL_SYNCED",
   },
@@ -226,10 +226,21 @@ export const PROVINCES_34: ProvinceRecord[] = [
         centroid_lat,
         centroid_lng,
         bbox,
-        official_portal_url: "https://quyhoach.xaydung.gov.vn",
+        official_portal_url:
+          province_code === "VN-LD"
+            ? "https://quyhoach.lamdong.gov.vn"
+            : province_code === "VN-DNA"
+              ? "https://gis.dongnai.gov.vn"
+              : province_code === "VN-KH"
+                ? "https://gis.khanhhoa.gov.vn"
+                : "https://quyhoach.xaydung.gov.vn",
         national_portal_url: "https://quyhoach.xaydung.gov.vn",
-        planning_sync_status: "UNSYNCED",
-        price_sync_status: "UNSYNCED",
+        planning_sync_status:
+          province_code === "VN-DNA" || province_code === "VN-KH" ? "OFFICIAL_SYNCED" : "UNSYNCED",
+        price_sync_status:
+          province_code === "VN-LD" || province_code === "VN-DNA" || province_code === "VN-KH"
+            ? "OFFICIAL_SYNCED"
+            : "UNSYNCED",
         heat_sync_status: "UNSYNCED",
       };
     }

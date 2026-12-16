@@ -1124,18 +1124,25 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     else map.once("load", sync);
   }, [customOverlays, showPlanningLayer, planningOpacity, canSeePlanning]);
 
-  // 6b. Verified Live Official `.gov.vn` Raster Planning Overlay (e.g., gis.dongnai.gov.vn)
+  // 6b. Verified Live Official `.gov.vn` Raster Planning Overlay (TP.HCM WMS, Đà Nẵng SXD, Đồng Nai/Bình Phước, Khánh Hòa)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     const govOverlay = viewportPlanning?.official_raster_overlay || fastPlanningResult?.official_raster_overlay || null;
+    const apiOrigin = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/api\/v1\/?$/, "").replace(/\/$/, "");
+    const resolvedTileUrl = govOverlay?.tile_url
+      ? govOverlay.tile_url.startsWith("http")
+        ? govOverlay.tile_url
+        : `${apiOrigin}${govOverlay.tile_url}`
+      : null;
+
     const syncGovRaster = () => {
       if (map.getLayer("gov-official-raster-layer")) map.removeLayer("gov-official-raster-layer");
       if (map.getSource("gov-official-raster-src")) map.removeSource("gov-official-raster-src");
-      if (!canSeePlanning || !showPlanningLayer || !govOverlay?.tile_url) return;
+      if (!canSeePlanning || !showPlanningLayer || !govOverlay || !resolvedTileUrl) return;
       map.addSource("gov-official-raster-src", {
         type: "raster",
-        tiles: [govOverlay.tile_url],
+        tiles: [resolvedTileUrl],
         tileSize: 256,
         bounds: govOverlay.bounds,
         attribution: `© ${govOverlay.source_agency}`,
@@ -1145,7 +1152,7 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
           id: "gov-official-raster-layer",
           type: "raster",
           source: "gov-official-raster-src",
-          paint: { "raster-opacity": (planningOpacity / 100) * 0.85 },
+          paint: { "raster-opacity": (planningOpacity / 100) * 0.88 },
         },
         "zoning-fill"
       );
@@ -1153,12 +1160,20 @@ export function DiaChinhMap({ zoningPolygons = [], heatMetrics = [] }: DiaChinhM
     if (map.isStyleLoaded()) syncGovRaster();
     else map.once("load", syncGovRaster);
   }, [
-    viewportPlanning?.official_raster_overlay,
-    fastPlanningResult?.official_raster_overlay,
+    viewportPlanning?.official_raster_overlay?.layer_id,
+    fastPlanningResult?.official_raster_overlay?.layer_id,
     canSeePlanning,
     showPlanningLayer,
-    planningOpacity,
   ]);
+
+  // Smooth opacity slider update without rebuilding the `.gov.vn` tile source
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded()) return;
+    if (map.getLayer("gov-official-raster-layer")) {
+      map.setPaintProperty("gov-official-raster-layer", "raster-opacity", (planningOpacity / 100) * 0.88);
+    }
+  }, [planningOpacity]);
 
   // 7. Snappy, Exact Camera Jump / FitBounds whenever a location is selected
   useEffect(() => {

@@ -325,8 +325,44 @@ class DiaChinhRepository:
                     "PDF_DECISION", "STATE_LAND_PRICE",
                     "UBND Thành phố Đà Nẵng",
                     "Quyết định 59/2024/QĐ-UBND",
-                    "2025-01-01", "https://gis.danang.gov.vn", None, None,
+                    "2025-01-01", "https://thongtinquyhoachxaydung.danang.gov.vn", None, None,
                     "Các đoạn đường trọng điểm Quận Hải Châu theo QĐ 59/2024/QĐ-UBND.",
+                ),
+                (
+                    "src-ld-qd34-2024", "VN-LD",
+                    "Bảng giá đất điều chỉnh Tỉnh Lâm Đồng (QĐ 34/2024/QĐ-UBND)",
+                    "PDF_DECISION", "STATE_LAND_PRICE",
+                    "UBND Tỉnh Lâm Đồng",
+                    "Quyết định 34/2024/QĐ-UBND (sửa đổi QĐ 02/2020/QĐ-UBND)",
+                    "2024-10-17", "https://quyhoach.lamdong.gov.vn", None, None,
+                    "Giá đất đô thị trung tâm TP. Đà Lạt theo QĐ 34/2024/QĐ-UBND.",
+                ),
+                (
+                    "src-bt-qd68-2024", "VN-LD",
+                    "Bảng giá đất khu vực Bình Thuận – Thị xã La Gi (QĐ 37/2019 & QĐ 68/2024/QĐ-UBND)",
+                    "PDF_DECISION", "STATE_LAND_PRICE",
+                    "UBND Tỉnh Bình Thuận (nay thuộc Tỉnh Lâm Đồng)",
+                    "Quyết định 37/2019/QĐ-UBND & QĐ 68/2024/QĐ-UBND (Phụ lục 9 TX. La Gi)",
+                    "2025-01-01", "https://quyhoach.lamdong.gov.vn", None, None,
+                    "Các tuyến đường chính nội thị Thị xã La Gi & Xã Tân Hải theo Phụ lục 9.",
+                ),
+                (
+                    "src-dna-qd86-2024", "VN-DNA",
+                    "Bảng giá đất điều chỉnh Tỉnh Đồng Nai (QĐ 86/2024/QĐ-UBND)",
+                    "PDF_DECISION", "STATE_LAND_PRICE",
+                    "UBND Tỉnh Đồng Nai",
+                    "Quyết định 86/2024/QĐ-UBND (sửa đổi QĐ 56/2022/QĐ-UBND)",
+                    "2025-01-01", "https://gis.dongnai.gov.vn", None, None,
+                    "Các tuyến trục trung tâm TP. Biên Hòa theo QĐ 86/2024/QĐ-UBND.",
+                ),
+                (
+                    "src-kh-banggia-2025", "VN-KH",
+                    "Bảng giá đất Tỉnh Khánh Hòa (TP. Nha Trang)",
+                    "PDF_DECISION", "STATE_LAND_PRICE",
+                    "UBND / HĐND Tỉnh Khánh Hòa",
+                    "Bảng giá đất Tỉnh Khánh Hòa áp dụng 2025",
+                    "2025-01-01", "https://gis.khanhhoa.gov.vn", None, None,
+                    "Tuyến đường ven biển Trần Phú, TP. Nha Trang.",
                 ),
                 (
                     "src-nat-bxd-portal", None,
@@ -363,7 +399,20 @@ class DiaChinhRepository:
                 ("p-dn-bachdang1-odt", "VN-DN", "src-dn-qd59-2024", "Phường Hải Châu", "Đường Bạch Đằng", "Lê Duẩn", "Nguyễn Văn Linh", "ODT", 286500000, None, None, None, None, None, 98800000, "UBND Thành phố Đà Nẵng", "Quyết định 59/2024/QĐ-UBND", "2025-01-01", "https://gis.danang.gov.vn"),
                 ("p-dn-bachdang2-odt", "VN-DN", "src-dn-qd59-2024", "Phường Hải Châu", "Đường Bạch Đằng", "Nguyễn Du", "Lê Duẩn", "ODT", 266700000, None, None, None, None, None, None, "UBND Thành phố Đà Nẵng", "Quyết định 59/2024/QĐ-UBND", "2025-01-01", "https://gis.danang.gov.vn"),
                 ("p-dn-bachdang3-odt", "VN-DN", "src-dn-qd59-2024", "Phường Hải Châu", "Đường Bạch Đằng", "Đống Đa", "Nguyễn Du", "ODT", 207400000, None, None, None, None, None, None, "UBND Thành phố Đà Nẵng", "Quyết định 59/2024/QĐ-UBND", "2025-01-01", "https://gis.danang.gov.vn"),
-                ("p-dn-nvlinh-odt", "VN-DN", "src-dn-qd59-2024", "Phường Hải Châu", "Đường Nguyễn Văn Linh", "Phan Thanh", "Bạch Đằng", "ODT", 177000000, None, None, None, None, None, None, "UBND Thành phố Đà Nẵng", "Quyết định 59/2024/QĐ-UBND", "2025-01-01", "https://gis.danang.gov.vn"),
+                ("p-dn-nvlinh-odt", "VN-DN", "src-dn-qd59-2024", "Phường Hải Châu", "Đường Nguyễn Văn Linh", "Phan Thanh", "Bạch Đằng", "ODT", 177000000, None, None, None, None, None, None, "UBND Thành phố Đà Nẵng", "Quyết định 59/2024/QĐ-UBND", "2025-01-01", "https://thongtinquyhoachxaydung.danang.gov.vn"),
+                # Lâm Đồng (TP. Đà Lạt - QĐ 34/2024/QĐ-UBND) & Bình Thuận cũ / Thị xã La Gi – Xã Tân Hải (QĐ 37/2019 & QĐ 68/2024/QĐ-UBND)
+                ("p-ld-hoabinh-odt", "VN-LD", "src-ld-qd34-2024", "Phường 1, TP. Đà Lạt", "Khu vực Hòa Bình & Đường Nguyễn Thị Minh Khai", "Trọn tuyến", "Trọn tuyến", "ODT", 72800000, None, None, None, None, None, 56000000, "UBND Tỉnh Lâm Đồng", "Quyết định 34/2024/QĐ-UBND", "2024-10-17", "https://quyhoach.lamdong.gov.vn"),
+                ("p-ld-lagi-thongnhat1-odt", "VN-LD", "src-bt-qd68-2024", "Thị xã La Gi (Bình Thuận)", "Đường Thống Nhất", "Chùa Quảng Đức", "Hết số nhà 127 và 01", "ODT", 24000000, 7200000, 4800000, 2400000, None, None, None, "UBND Tỉnh Bình Thuận (nay thuộc Lâm Đồng)", "QĐ 37/2019 & QĐ 68/2024/QĐ-UBND", "2025-01-01", "https://quyhoach.lamdong.gov.vn"),
+                ("p-ld-lagi-thongnhat2-odt", "VN-LD", "src-bt-qd68-2024", "Thị xã La Gi (Bình Thuận)", "Đường Thống Nhất", "Số nhà 129 (Mắt kính Thiên Quang)", "Bưu điện La Gi", "ODT", 18000000, 5400000, 3600000, 1800000, None, None, None, "UBND Tỉnh Bình Thuận (nay thuộc Lâm Đồng)", "QĐ 37/2019 & QĐ 68/2024/QĐ-UBND", "2025-01-01", "https://quyhoach.lamdong.gov.vn"),
+                ("p-ld-lagi-thongnhat3-odt", "VN-LD", "src-bt-qd68-2024", "Thị xã La Gi (Bình Thuận)", "Đường Thống Nhất", "Số nhà 481 & 390", "Đài tưởng niệm TX. La Gi", "ODT", 16000000, 4800000, 3200000, 1600000, None, None, None, "UBND Tỉnh Bình Thuận (nay thuộc Lâm Đồng)", "QĐ 37/2019 & QĐ 68/2024/QĐ-UBND", "2025-01-01", "https://quyhoach.lamdong.gov.vn"),
+                ("p-ld-lagi-ntto-odt", "VN-LD", "src-bt-qd68-2024", "Thị xã La Gi (Bình Thuận)", "Đường Nguyễn Trường Tộ", "Đường Thống Nhất", "Xưởng nước đá Nhơn Tân", "ODT", 11000000, 3300000, 2200000, 1100000, None, None, None, "UBND Tỉnh Bình Thuận (nay thuộc Lâm Đồng)", "QĐ 37/2019 & QĐ 68/2024/QĐ-UBND", "2025-01-01", "https://quyhoach.lamdong.gov.vn"),
+                ("p-ld-lagi-leloi-odt", "VN-LD", "src-bt-qd68-2024", "Phường Phước Hội, Thị xã La Gi", "Khu dân cư Lê Lợi (đường nội bộ)", "Trọn khu", "Trọn khu", "ODT", 5600000, None, None, None, None, None, None, "UBND Tỉnh Bình Thuận (nay thuộc Lâm Đồng)", "QĐ 37/2019 & QĐ 68/2024/QĐ-UBND", "2025-01-01", "https://quyhoach.lamdong.gov.vn"),
+                ("p-ld-tanhai-ont", "VN-LD", "src-bt-qd68-2024", "Xã Tân Hải, Thị xã La Gi (Bình Thuận)", "Trục đường chính Xã Tân Hải / ĐT719B – KDC Ba Đăng", "Khu dân cư ven trục chính", "Khu dân cư nông thôn Tân Hải", "ONT", 1900000, None, None, 560000, None, None, None, "UBND Tỉnh Bình Thuận (nay thuộc Lâm Đồng)", "QĐ 37/2019 & QĐ 68/2024/QĐ-UBND", "2025-01-01", "https://quyhoach.lamdong.gov.vn"),
+                ("p-ld-tanhai-cln", "VN-LD", "src-bt-qd68-2024", "Xã Tân Hải, Thị xã La Gi (Bình Thuận)", "Đất trồng cây lâu năm Xã Tân Hải (trục đường chính)", "Mặt tiền trục chính xã", "Khu vực nông nghiệp Tân Hải", "CLN", 300000, None, None, 130000, None, None, None, "UBND Tỉnh Bình Thuận (nay thuộc Lâm Đồng)", "QĐ 37/2019 & QĐ 68/2024/QĐ-UBND", "2025-01-01", "https://quyhoach.lamdong.gov.vn"),
+                # Đồng Nai (TP. Biên Hòa - QĐ 86/2024/QĐ-UBND)
+                ("p-dna-304-odt", "VN-DNA", "src-dna-qd86-2024", "Phường Trung Dũng, TP. Biên Hòa", "Đường 30/4", "Trục trung tâm Biên Hòa", "Trọn đoạn lõi", "ODT", 40000000, 16000000, 12000000, 9000000, None, None, None, "UBND Tỉnh Đồng Nai", "Quyết định 86/2024/QĐ-UBND", "2025-01-01", "https://gis.dongnai.gov.vn"),
+                # Khánh Hòa (TP. Nha Trang - Bảng giá đất Tỉnh Khánh Hòa)
+                ("p-kh-tranphu-odt", "VN-KH", "src-kh-banggia-2025", "TP. Nha Trang", "Đường Trần Phú", "Phan Chu Trinh", "Hoàng Diệu", "ODT", 147420000, None, None, None, None, None, None, "UBND / HĐND Tỉnh Khánh Hòa", "Bảng giá đất Tỉnh Khánh Hòa 2025", "2025-01-01", "https://gis.khanhhoa.gov.vn"),
             ]
             for vp in verified_prices:
                 conn.execute(
@@ -378,6 +427,13 @@ class DiaChinhRepository:
                     """,
                     (*vp, now),
                 )
+            # Sync live official status flags for provinces with newly verified official QĐ prices & live .gov.vn servers
+            conn.execute(
+                "UPDATE provinces_34 SET price_sync_status = 'OFFICIAL_SYNCED' WHERE province_code IN ('VN-HN','VN-HCM','VN-DN','VN-LD','VN-DNA','VN-KH')"
+            )
+            conn.execute(
+                "UPDATE provinces_34 SET planning_sync_status = 'OFFICIAL_SYNCED' WHERE province_code IN ('VN-HCM','VN-DN','VN-DNA','VN-KH')"
+            )
 
             # 4. Seed default accounts (Admin, Approved partial-flag User, Pending User)
             existing_users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]

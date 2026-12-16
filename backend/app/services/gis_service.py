@@ -26,7 +26,11 @@ from ..repositories import repo
 from ..utils.errors import NotFoundError, UnprocessableError
 from .fast_planning_service import decode_land_use_code, fast_planning_index, list_decoded_legend
 from .micro_explore_service import explore_micro_area, inspect_point_micro
-from .multi_source_planning_service import fetch_viewport_planning_zones, lookup_multi_source_planning
+from .multi_source_planning_service import (
+    fetch_gov_planning_tile,
+    fetch_viewport_planning_zones,
+    lookup_multi_source_planning,
+)
 
 
 class GisService:
@@ -315,6 +319,13 @@ class GisService:
             )
         except KeyError as exc:
             raise NotFoundError(str(exc), code="PROVINCE_NOT_FOUND")
+
+    @staticmethod
+    async def proxy_gov_tile(layer_id: str, bbox: str) -> tuple[bytes, str]:
+        try:
+            return await fetch_gov_planning_tile(layer_id, bbox)
+        except KeyError as exc:
+            raise NotFoundError(str(exc), code="GOV_TILE_LAYER_NOT_FOUND")
 
     @staticmethod
     def fast_planning_batch(payload: FastPlanningBatchRequest) -> dict[str, Any]:

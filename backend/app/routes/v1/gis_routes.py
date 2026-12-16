@@ -162,6 +162,14 @@ async def get_viewport_planning_zones(
     return await PlanningController.viewport_zones(response, lat, lng, province_code, radius_m, zoom)
 
 
+@router.get("/planning/gov-tile/{layer_id}")
+async def proxy_official_gov_planning_tile(
+    layer_id: str,
+    bbox: str = Query(..., description="EPSG:3857 bounding box: minx,miny,maxx,maxy"),
+) -> Response:
+    return await PlanningController.proxy_gov_tile(layer_id, bbox)
+
+
 @router.post("/planning/fast-batch")
 def fast_planning_batch_lookup(
     payload: FastPlanningBatchRequest,

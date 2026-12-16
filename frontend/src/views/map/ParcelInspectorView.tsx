@@ -92,6 +92,7 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
     inspectorTab,
     setInspectorTab,
     selectedProvince,
+    selectProvince,
     mapCenter,
     locatedLocality,
     jumpToHistoryItem,
@@ -1595,6 +1596,40 @@ export function ParcelInspector({ zoningPolygons }: { zoningPolygons: ZoningPoly
                       : "Soi Quy hoạch Chính thức (Chuẩn — Không chế) ⚡"}
                   </button>
                 )}
+
+                {/* 1-Click Live `.gov.vn` Official Planning Provinces Strip */}
+                <div className="pt-1 border-t border-[#E0F2FE] space-y-1.5">
+                  <div className="text-[10px] font-extrabold text-[#047857] uppercase">
+                    ● 4 địa bàn đang mở máy chủ Quy hoạch .gov.vn LIVE (bấm xem ngay):
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {[
+                      { code: "VN-HCM", label: "TP.HCM (Sở TN&MT)", lat: 10.7769, lng: 106.7009, zoom: 16 },
+                      { code: "VN-DN", label: "Đà Nẵng (Sở XD)", lat: 16.0678, lng: 108.2208, zoom: 16 },
+                      { code: "VN-DNA", label: "Đồng Nai (GIS)", lat: 10.9574, lng: 106.8427, zoom: 15 },
+                      { code: "VN-KH", label: "Nha Trang (GIS)", lat: 12.245, lng: 109.19, zoom: 15 },
+                    ].map((live) => (
+                      <button
+                        key={live.code}
+                        type="button"
+                        onClick={() => {
+                          selectProvince(live.code);
+                          setTimeout(() => {
+                            triggerFlyTo(live.lng, live.lat, live.zoom, null);
+                            firePlanningCheck(live.lat, live.lng, live.code);
+                          }, 80);
+                        }}
+                        className={`px-2 py-1.5 rounded-lg border text-[10.5px] font-bold text-left transition-colors cursor-pointer ${
+                          selectedProvince.province_code === live.code
+                            ? "bg-[#0D2542] text-[#FFF6BC] border-[#0D2542]"
+                            : "bg-emerald-50/70 hover:bg-[#FFF6BC] text-[#065F46] border-emerald-200"
+                        }`}
+                      >
+                        ★ {live.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
 

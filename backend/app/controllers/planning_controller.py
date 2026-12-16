@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import Response
+from fastapi.responses import Response as RawResponse
 
 from ..dtos.gis_dto import FastPlanningBatchRequest
 from ..services.gis_service import GisService
@@ -69,6 +70,18 @@ class PlanningController:
             cache_control="public, s-maxage=120, stale-while-revalidate=600",
         )
         return JsonView.ok(result)
+
+    @staticmethod
+    async def proxy_gov_tile(layer_id: str, bbox: str) -> RawResponse:
+        img_bytes, media_type = await GisService.proxy_gov_tile(layer_id, bbox)
+        return RawResponse(
+            content=img_bytes,
+            media_type=media_type,
+            headers={
+                "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
+                "Access-Control-Allow-Origin": "*",
+            },
+        )
 
     @staticmethod
     def fast_batch(payload: FastPlanningBatchRequest, response: Response) -> dict[str, Any]:

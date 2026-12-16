@@ -801,6 +801,14 @@ export interface FieldContextObservation {
   satellite_surface_vi: string | null;
 }
 
+export interface LiveOfficialPlanningProvince {
+  province_code: string;
+  label_vi: string;
+  lat: number;
+  lng: number;
+  zoom: number;
+}
+
 export interface ViewportPlanningResponse {
   province_code: string;
   province_name: string;
@@ -811,6 +819,7 @@ export interface ViewportPlanningResponse {
   official_zone_count: number;
   zones: ViewportPlanningZoneItem[];
   official_raster_overlay?: OfficialGovRasterOverlay | null;
+  live_official_provinces?: LiveOfficialPlanningProvince[];
   legend_codes: ViewportPlanningLegendCode[];
   official_portal_url?: string;
   no_official_notice_vi?: string | null;
@@ -856,6 +865,7 @@ export interface FastPlanningLookupResult {
   nearby_streets?: string[];
   field_context?: FieldContextObservation | null;
   official_raster_overlay?: OfficialGovRasterOverlay | null;
+  live_official_provinces?: LiveOfficialPlanningProvince[];
   wgs84: { lat: number; lng: number };
   vn2000: {
     x_northing: number;

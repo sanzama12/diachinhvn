@@ -77,8 +77,16 @@ export function LandPriceHeatView() {
   const activeProvinceObj =
     provinceFilter !== "ALL" ? getProvinceByCode(provinceFilter) : getProvinceByCode(selectedProvinceCode);
 
+  const selectedDistrictObj = useMemo(
+    () => (divisions?.legacy_districts || []).find((d) => d.code === districtCodeFilter) || null,
+    [divisions, districtCodeFilter]
+  );
+
   const effectiveSearch =
-    (searchText.trim() || wardNameFilter.replace(/^(Phường|Xã|Thị trấn)\s+/i, "").trim()) || undefined;
+    (searchText.trim() ||
+      wardNameFilter.replace(/^(Phường|Xã|Thị trấn)\s+/i, "").trim() ||
+      selectedDistrictObj?.name.replace(/^(Quận|Huyện|Thị xã|Thành phố)\s+/i, "").trim()) ||
+    undefined;
 
   // Pillar 1: Official State Land Prices (QĐ UBND Tỉnh)
   const { data: priceData, isLoading: loadingPrices } = useQuery({
@@ -200,10 +208,10 @@ export function LandPriceHeatView() {
         </div>
       </div>
 
-      {/* Filter Bar (34 Provinces -> Cascading Districts & Wards + Property Type + Street Search) */}
-      <div className="rounded-2xl border-[1.5px] border-[#0D2542] bg-white shadow-[0_3px_0_rgba(13,37,66,0.12)] p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      {/* Filter Bar (34 Provinces -> District & Ward Cascading + Property Type + Street Search) */}
+      <div className="rounded-2xl border-[1.5px] border-[#0D2542] bg-white shadow-[0_3px_0_rgba(13,37,66,0.12)] p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
         <div>
-          <label className="block text-[11px] font-bold text-[#0D2542] mb-1">1. Chọn 34 Tỉnh / Thành phố</label>
+          <label className="block text-[11px] font-bold text-[#0D2542] mb-1">1. Chọn 34 Tỉnh / TP</label>
           <select
             value={provinceFilter}
             onChange={(e) => {
@@ -216,7 +224,7 @@ export function LandPriceHeatView() {
             <option value="ALL">Tất cả 34 Tỉnh/TP</option>
             {PROVINCES_34.map((p) => (
               <option key={p.province_code} value={p.province_code}>
-                {p.name_vi} {p.price_sync_status === "OFFICIAL_SYNCED" ? "★ (Có QĐ giá)" : ""}
+                {p.name_vi} {p.price_sync_status === "OFFICIAL_SYNCED" ? "★ (Có QĐ)" : ""}
               </option>
             ))}
           </select>
@@ -224,7 +232,31 @@ export function LandPriceHeatView() {
 
         <div>
           <label className="block text-[11px] font-bold text-[#0D2542] mb-1">
-            2. Phường / Xã 2025 ({divisions?.counts.new_wards_total ?? 0})
+            2. Quận / Huyện ({divisions?.counts.legacy_districts_total ?? 0})
+          </label>
+          <select
+            disabled={provinceFilter === "ALL"}
+            value={districtCodeFilter ?? ""}
+            onChange={(e) => {
+              const v = e.target.value ? Number(e.target.value) : null;
+              setDistrictCodeFilter(v);
+              setWardNameFilter("");
+            }}
+            className="w-full min-h-[40px] px-3 rounded-xl border border-[#B8DCF4] bg-[#F8FCFF] disabled:opacity-50 text-xs text-[#0D2542]"
+          >
+            <option value="">{provinceFilter === "ALL" ? "Chọn tỉnh trước..." : "Tất cả Quận / Huyện"}</option>
+            {(divisions?.legacy_districts || []).map((d) => (
+              <option key={d.code} value={d.code}>
+                {d.name}
+                {d.legacy_province_name ? ` (${d.legacy_province_name.replace(/^(Tỉnh|Thành phố)\s+/i, "")})` : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-bold text-[#0D2542] mb-1">
+            3. Xã / Phường ({districtCodeFilter ? districtWards?.wards.length ?? 0 : divisions?.counts.new_wards_total ?? 0})
           </label>
           <select
             disabled={provinceFilter === "ALL"}
@@ -232,7 +264,7 @@ export function LandPriceHeatView() {
             onChange={(e) => setWardNameFilter(e.target.value)}
             className="w-full min-h-[40px] px-3 rounded-xl border border-[#B8DCF4] bg-[#F8FCFF] disabled:opacity-50 text-xs text-[#0D2542]"
           >
-            <option value="">{provinceFilter === "ALL" ? "Chọn tỉnh trước..." : "Tất cả Phường / Xã"}</option>
+            <option value="">{provinceFilter === "ALL" ? "Chọn tỉnh trước..." : "Tất cả Xã / Phường"}</option>
             {(districtCodeFilter ? districtWards?.wards || [] : divisions?.new_wards || []).map((w) => (
               <option key={w.code} value={w.name}>
                 {w.name}
@@ -244,7 +276,7 @@ export function LandPriceHeatView() {
         {subTab === "prices" && (
           <>
             <div>
-              <label className="block text-[11px] font-bold text-[#0D2542] mb-1">3. Loại tin rao người bán</label>
+              <label className="block text-[11px] font-bold text-[#0D2542] mb-1">4. Loại tin người bán</label>
               <select
                 value={propertyType}
                 onChange={(e) => setPropertyType(e.target.value as "ALL" | "LAND" | "HOUSE" | "APARTMENT")}
@@ -258,30 +290,30 @@ export function LandPriceHeatView() {
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-[#0D2542] mb-1">4. Loại đất Nhà nước (TT08)</label>
+              <label className="block text-[11px] font-bold text-[#0D2542] mb-1">5. Loại đất NN (TT08)</label>
               <select
                 value={landFilter}
                 onChange={(e) => setLandFilter(e.target.value)}
                 className="w-full min-h-[40px] px-3 rounded-xl border border-[#B8DCF4] bg-[#F8FCFF] text-xs text-[#0D2542]"
               >
                 <option value="ALL">Tất cả loại đất</option>
-                <option value="ODT">ODT — Đất ở tại đô thị</option>
-                <option value="ONT">ONT — Đất ở tại nông thôn</option>
-                <option value="TMD">TMD — Thương mại, dịch vụ</option>
-                <option value="SKC">SKC — Sản xuất phi nông nghiệp</option>
-                <option value="CLN">CLN — Đất trồng cây lâu năm</option>
+                <option value="ODT">ODT — Đất ở đô thị</option>
+                <option value="ONT">ONT — Đất ở nông thôn</option>
+                <option value="TMD">TMD — Thương mại, DV</option>
+                <option value="SKC">SKC — Sản xuất phi NN</option>
+                <option value="CLN">CLN — Cây lâu năm</option>
               </select>
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-[#0D2542] mb-1">5. Tìm tuyến đường / khu vực</label>
+              <label className="block text-[11px] font-bold text-[#0D2542] mb-1">6. Tìm tuyến đường / khu vực</label>
               <div className="relative">
                 <Search className="w-4 h-4 text-[#52A4E0] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={searchText}
                   onChange={(e) => setSearchText(e.target.value)}
-                  placeholder="Trương Định, Đồng Khởi, Đà Lạt..."
+                  placeholder="Thống Nhất, Tân Hải, Bạch Đằng..."
                   className="w-full min-h-[40px] pl-9 pr-3 rounded-xl border border-[#B8DCF4] bg-[#F8FCFF] text-xs text-[#0D2542]"
                 />
               </div>

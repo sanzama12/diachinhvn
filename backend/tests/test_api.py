@@ -100,12 +100,18 @@ def test_registration_pending_approval_and_rbac_feature_flags() -> None:
 def test_zero_hallucination_unsynced_province_and_legal_prescreen() -> None:
     admin_headers = {"Authorization": f"Bearer {_login('admin@diachinhvn.vn', 'Admin@2026')['access_token']}"}
 
-    # Unsynced province (e.g. VN-LD Lâm Đồng) MUST return UNSYNCED and empty list — NEVER fake prices!
+    # Unsynced province (e.g. VN-CM Cà Mau) MUST return UNSYNCED and empty list — NEVER fake prices!
+    cm_prices = client.get("/api/v1/prices?province_code=VN-CM", headers=admin_headers)
+    assert cm_prices.status_code == 200
+    assert cm_prices.json()["data"]["sync_status"] == "UNSYNCED"
+    assert cm_prices.json()["data"]["items"] == []
+    assert "Chưa đồng bộ" in cm_prices.json()["data"]["no_official_source_message"]
+
+    # Newly verified province VN-LD (Lâm Đồng + La Gi / Xã Tân Hải QĐ 34/2024 & QĐ 68/2024) MUST be OFFICIAL_SYNCED!
     ld_prices = client.get("/api/v1/prices?province_code=VN-LD", headers=admin_headers)
     assert ld_prices.status_code == 200
-    assert ld_prices.json()["data"]["sync_status"] == "UNSYNCED"
-    assert ld_prices.json()["data"]["items"] == []
-    assert "Chưa đồng bộ" in ld_prices.json()["data"]["no_official_source_message"]
+    assert ld_prices.json()["data"]["sync_status"] == "OFFICIAL_SYNCED"
+    assert len(ld_prices.json()["data"]["items"]) >= 7
 
     # Parcel VN-2000 analysis in Hà Nội
     parcel_res = client.post(
