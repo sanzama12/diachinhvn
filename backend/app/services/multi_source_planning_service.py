@@ -33,7 +33,7 @@ from diachinh_gis.provinces_34 import detect_province_for_point, get_province_by
 from diachinh_gis.spatial_index import latlng_to_h3_cell, latlng_to_quadkey
 from diachinh_gis.vn2000 import wgs84_to_vn2000
 
-from ..core.cache import spatial_cache
+from ..config.cache import spatial_cache
 from .fast_planning_service import _point_in_ring, decode_land_use_code, fast_planning_index
 from .micro_explore_service import fetch_osm_map_raw_cached
 

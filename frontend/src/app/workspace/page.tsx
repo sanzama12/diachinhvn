@@ -4,9 +4,9 @@ import React, { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Compass } from "lucide-react";
 
-import { PendingApprovalView } from "@/components/auth/PendingApprovalView";
-import { AppShell } from "@/components/shell/AppShell";
-import { useAuthStore } from "@/store/useAuthStore";
+import { PendingApprovalView } from "@/views/auth/PendingApprovalView";
+import { AppShell } from "@/views/shell/AppShellView";
+import { useAuthStore } from "@/models/auth.store";
 
 export default function WorkspacePage() {
   const router = useRouter();

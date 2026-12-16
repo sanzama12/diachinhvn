@@ -28,7 +28,7 @@ from diachinh_gis.provinces_34 import PROVINCES_34, detect_province_for_point, g
 from diachinh_gis.spatial_index import latlng_to_h3_cell, latlng_to_quadkey
 from diachinh_gis.vn2000 import wgs84_to_vn2000
 
-from ..core.cache import spatial_cache
+from ..config.cache import spatial_cache
 
 OPEN_API_V2_BASE = "https://provinces.open-api.vn/api/v2"
 OPEN_API_V1_BASE = "https://provinces.open-api.vn/api/v1"

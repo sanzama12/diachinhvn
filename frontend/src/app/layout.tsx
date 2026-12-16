@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
-import { Providers } from "@/components/Providers";
+import { Providers } from "@/views/Providers";
 
 export const metadata: Metadata = {
   title: "DiaChinhVN Pro — Nền tảng PropTech & Địa chính Quốc gia Việt Nam",

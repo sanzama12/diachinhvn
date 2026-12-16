@@ -4,10 +4,13 @@ Nền tảng web PropTech – Địa chính phủ toàn quốc **34 Tỉnh/Thàn
 
 ---
 
-## Kiến trúc Thư mục
+## Kiến trúc Thư mục (Chuẩn MVC + Service/Repository Layer)
+
+Chi tiết sơ đồ luồng xử lý và quy ước tách tầng xem tại [MVC_ARCHITECTURE.md](./MVC_ARCHITECTURE.md).
 
 ```text
 .
+├── MVC_ARCHITECTURE.md          # Sơ đồ kiến trúc MVC Backend + Frontend & luồng dữ liệu
 ├── database/
 │   ├── schema.sql               # PostgreSQL 16 + PostGIS 3.4 schema (GIST, H3, Quadkey, pg_trgm, ST_Intersection)
 │   └── seed_34_provinces.sql    # 34 Tỉnh/TP (NQ 202/2025), TT 08/2024 RGB/HEX, Quyết định bảng giá đã kiểm chứng
@@ -15,22 +18,33 @@ Nền tảng web PropTech – Địa chính phủ toàn quốc **34 Tỉnh/Thàn
 │   ├── diachinh_gis/
 │   │   ├── vn2000.py            # Krüger 6th-order TM + Helmert 7 tham số QĐ 05/2007 (3° & 6°)
 │   │   ├── provinces_34.py      # Kinh tuyến trục 34 tỉnh/TP + hồ sơ cũ trước 01/07/2025
-│   │   ├── land_use_tt08.py     # Từ điển loại đất & RGB/HEX Phụ lục II & V TT 08/2024/TT-BTNMT
+│   │   ├── land_use_tt08.py     # Từ điển 29 mã loại đất & RGB/HEX Phụ lục II & V TT 08/2024/TT-BTNMT
+│   │   ├── enterprise_gis.py    # Polylabel, VT1–VT4, Fuzzy Vietnamese Trigram, Viewport Quantization
 │   │   ├── spatial_index.py     # Quadkey L5–L22, H3 Hex Index, Dynamic Douglas-Peucker
 │   │   ├── overlay.py           # Spatial Overlay Engine (tính m² & % chồng lấn từng loại đất)
 │   │   ├── ocr_parser.py        # Parser bảng tọa độ VN-2000, DXF, GeoJSON & PaddleOCR adapter
 │   │   └── tile_pipeline.py     # Tippecanoe & PostGIS ST_AsMVT generator
 │   ├── martin/config.yaml       # Martin Vector Tile Server (.pbf) cho zoning_polygons & parcels
 │   └── tests/test_vn2000_accuracy.py
-├── backend/
+├── backend/                     # FastAPI theo chuẩn Modern Enterprise MVC + Service Layer
 │   ├── app/
-│   │   ├── main.py              # FastAPI App (CORS, X-Request-ID, Server-Timing, Error envelope)
-│   │   ├── core/                # Config, PBKDF2-SHA256, JWT HS256, RBAC + Feature Flag guards, Cache
-│   │   ├── db/repository.py     # Repository mirror schema PostGIS (chạy ngay không cần Docker)
-│   │   ├── services/            # Legal RAG Engine (Luật Đất đai 2024 & NĐ 101/2024)
-│   │   └── api/v1/              # auth, provinces, gis, prices, heat-index, legal, admin
-│   └── tests/test_api.py        # Bộ test tích hợp RBAC, Feature Flags, Zero-Hallucination & GIS
-├── frontend/                    # Next.js 15 (App Router, TypeScript, Tailwind CSS v4, MapLibre GL, Deck.gl, Zustand, TanStack Query, Recharts)
+│   │   ├── main.py              # MVC Application Bootstrap (CORS, Middlewares, Routes v1)
+│   │   ├── config/              # Settings & RAM Spatial TTL Cache
+│   │   ├── models/              # Domain Models (User, Province, GIS, Market, History)
+│   │   ├── repositories/        # Data Access Layer (SQLite WAL / PostGIS mirror)
+│   │   ├── dtos/                # Pydantic v2 Request Validators theo từng phân hệ
+│   │   ├── services/            # Pure Business Logic (Auth, Admin, Provinces, GIS, Multi-Source Planning, Legal RAG, History)
+│   │   ├── controllers/         # Skinny Controllers (parse -> call service -> render JsonView)
+│   │   ├── views/               # API Presentation Layer (JsonView envelope & headers)
+│   │   ├── routes/v1/           # Single Source of Truth định tuyến /api/v1/*
+│   │   ├── middlewares/         # JWT/RBAC Feature Flag Guards, Observability & Global Error Handler
+│   │   └── utils/               # Domain AppErrors & PBKDF2-SHA256 Hashing
+│   └── tests/test_api.py        # Bộ test tích hợp RBAC, Feature Flags, Zero-Hallucination, Fast Planning & History
+├── frontend/src/                # Next.js 15 TypeScript theo chuẩn Frontend MVC
+│   ├── app/                     # Next.js App Router (thin entry shells)
+│   ├── models/                  # Domain types, 34 Provinces, TT08 Catalog, Zustand Auth & Map Stores
+│   ├── controllers/             # REST API Controller, VN-2000 Math Controller, Workspace Controller
+│   └── views/                   # Light Cabin UI Views (auth, shell, map, digitizer, market, legal, admin, shared)
 └── docker-compose.yml           # PostGIS 16 + Redis 7 + Martin Tile Server + FastAPI + Next.js
 ```
 

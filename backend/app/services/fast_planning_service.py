@@ -29,7 +29,7 @@ from diachinh_gis.provinces_34 import detect_province_for_point, get_province_by
 from diachinh_gis.spatial_index import latlng_to_h3_cell, latlng_to_quadkey
 from diachinh_gis.vn2000 import wgs84_to_vn2000
 
-from ..db.repository import repo
+from ..repositories import repo
 
 GRID_CELL_DEG = 0.02  # ~2.2 km spatial hash cell -> O(1) candidate lookup even at 100k+ polygons
 

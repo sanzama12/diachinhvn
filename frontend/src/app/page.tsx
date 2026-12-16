@@ -3,8 +3,8 @@
 import React, { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
-import { AuthGate } from "@/components/auth/AuthGate";
-import { useAuthStore } from "@/store/useAuthStore";
+import { AuthGate } from "@/views/auth/AuthGateView";
+import { useAuthStore } from "@/models/auth.store";
 
 export default function HomePage() {
   const router = useRouter();

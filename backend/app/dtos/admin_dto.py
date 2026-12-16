@@ -1,0 +1,84 @@
+"""Admin Portal & Data Stewardship Request DTOs."""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+
+class FeatureFlagsUpdateRequest(BaseModel):
+    perm_state_price: bool | None = None
+    perm_planning_map: bool | None = None
+    perm_heat_index: bool | None = None
+    perm_parcel_vn2000: bool | None = None
+    perm_legal_prescreen: bool | None = None
+
+
+class UserStatusUpdateRequest(BaseModel):
+    status: str = Field(..., pattern="^(APPROVED|PENDING_APPROVAL|SUSPENDED)$")
+
+
+class CreateDataSourceRequest(BaseModel):
+    province_code: str | None = None
+    source_name: str = Field(..., min_length=3, max_length=220)
+    source_type: str = Field(..., pattern="^(WMS|XYZ|MVT|GEOJSON|PDF_DECISION|PORTAL_WEB|SENTINEL_STAC)$")
+    data_domain: str = Field(..., pattern="^(PLANNING_MAP|STATE_LAND_PRICE|CADASTRE_PARCEL|AUCTION_MARKET|SATELLITE_IMAGERY)$")
+    source_agency: str = Field(..., min_length=3, max_length=200)
+    legal_document: str = Field(..., min_length=3, max_length=240)
+    effective_date: str | None = None
+    official_url: str = Field(..., min_length=8)
+    service_endpoint: str | None = None
+    wms_layers: str | None = None
+    notes: str | None = None
+
+
+class ImportStatePriceRequest(BaseModel):
+    province_code: str
+    source_id: str
+    ward_or_area_name: str
+    street_name: str
+    segment_from: str = "Đầu đường"
+    segment_to: str = "Cuối đường"
+    land_code: str = "ODT"
+    vt1_vnd_sqm: int = Field(..., gt=0)
+    vt2_vnd_sqm: int | None = None
+    vt3_vnd_sqm: int | None = None
+    vt4_vnd_sqm: int | None = None
+    verified_market_min_vnd_sqm: int | None = None
+    verified_market_max_vnd_sqm: int | None = None
+    previous_vt1_vnd_sqm: int | None = None
+    source_agency: str
+    legal_document: str
+    effective_date: str
+    official_url: str
+
+
+class ImportZoningPolygonRequest(BaseModel):
+    province_code: str
+    source_id: str | None = None
+    land_code: str
+    zone_name: str
+    planning_period: str = "2021-2030"
+    plan_scale: str = "1/2000"
+    area_sqm: float = Field(default=0.0, ge=0)
+    wgs84_ring: list[list[float]] = Field(..., min_length=3)
+    source_agency: str
+    legal_document: str
+    effective_date: str
+    official_url: str
+
+
+class ImportHeatMetricRequest(BaseModel):
+    province_code: str
+    source_id: str
+    area_label: str
+    period_month: str | None = None
+    centroid_lat: float
+    centroid_lng: float
+    price_momentum_score: float = Field(..., ge=0, le=100)
+    search_demand_score: float = Field(..., ge=0, le=100)
+    infra_planning_score: float = Field(..., ge=0, le=100)
+    auction_tx_score: float = Field(..., ge=0, le=100)
+    source_agency: str
+    legal_document: str
+    effective_date: str
+    official_url: str

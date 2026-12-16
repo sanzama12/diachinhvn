@@ -31,8 +31,8 @@ from diachinh_gis.provinces_34 import detect_province_for_point, get_province_by
 from diachinh_gis.spatial_index import latlng_to_h3_cell, latlng_to_quadkey, zoom_tier_spec
 from diachinh_gis.vn2000 import vn2000_to_wgs84, wgs84_to_vn2000
 
-from ..core.cache import spatial_cache
-from ..db.repository import repo
+from ..config.cache import spatial_cache
+from ..repositories import repo
 
 OSM_MAP_API_URL = "https://api.openstreetmap.org/api/0.6/map.json"
 OVERPASS_ENDPOINTS = (
